@@ -1,0 +1,107 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/../core/header.php';
+require __DIR__.'/../core/render.php';
+require __DIR__.'/../core/apps.php';
+require __DIR__.'/../core/views.php';
+require __DIR__.'/../core/authenticate.php';
+
+date_default_timezone_set('UTC');
+umask(0077);
+header('Cache-Control: no-store');
+header('Referrer-Policy: no-referrer');
+header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+header('X-Content-Type-Options: nosniff');
+$nodes=[];$eventCount=0;
+$format=$_GET['format']??$_POST['format']??'html';
+$native=in_array($format,['native','md'],true);
+$privateDir=getenv('COMMUNICATOR_PRIVATE')?:dirname(__DIR__).'/private';
+function output(): void {
+    global $nodes,$native;
+    if($native)render_native($nodes,max(12,number('width',30,240)),max(4,number('height',40,160)));
+    else render_html($nodes);
+}
+function json_reply(array $data): void {
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+}
+try{
+    demand(isset($_SERVER['HTTPS']) && !in_array(strtolower((string)$_SERVER['HTTPS']),['','off','0'],true),'HTTPS is required.',403);
+    demand(PHP_VERSION_ID>=80300 && extension_loaded('mbstring') && extension_loaded('pdo_mysql'),'PHP 8.3+, mbstring and PDO MySQL are required.',503);
+    demand(is_dir($privateDir) && is_writable($privateDir),'Configure a writable private directory.',503);
+    demand(is_string($format) && in_array($format,['html','native','md'],true),'Unknown output format.');
+    $method=$_SERVER['REQUEST_METHOD'];
+    demand(in_array($method,['GET','POST'],true),'Method unavailable.',405);
+    $route=[];
+    if(isset($_POST['route'])){
+        parse_str(field('route',4096),$route);
+        $routed=array_intersect_key($route,array_flip(['op','room_id','message_id','page','term']));
+        if(isset($routed['room_id']) && !isset($routed['message_id']))unset($_POST['message_id']);
+        $_POST=$routed+$_POST;
+    }
+    $op=$method==='GET'?'open':(field('op',80,false)?:'open');
+    $poll=$op==='status';
+    $lock=fopen("$privateDir/request.lock",'c');
+    if(!$lock || !flock($lock,$poll?LOCK_SH:LOCK_EX))throw new RuntimeException('Lock unavailable.');
+    if(!is_file("$privateDir/config.php")){
+        require __DIR__.'/../core/install.php';
+        install($op);output();return;
+    }
+    if($method==='GET'){login_form();output();return;}
+    $config=require "$privateDir/config.php";
+    if($op==='login'){
+        [$session,$token]=start_login($native?'native':'browser');
+        if($native){json_reply(['bearer'=>$token,'expires'=>$session['until']]);return;}
+        $op='open';
+    }else [$session,$token]=authenticate();
+    $userId=$session['id'];$username=$session['username'];
+    if($op==='logout'){
+        unlink("$privateDir/session-".hash('sha256',$token));
+        login_form();output();return;
+    }
+    if($poll){
+        $due=(int)@file_get_contents("$privateDir/$userId.event");
+        $revision=@file_get_contents("$privateDir/$userId.rev");
+        $since=field('revision',64,false);
+        $changed=$since!=='' ? $since!==$revision : (int)@file_get_contents("$privateDir/$userId.flag")>0;
+        if(is_file("$privateDir/dirty") || $revision===false || $changed || ($due && $due<=time()))json_reply(['sync'=>true]);
+        else http_response_code(204);
+        return;
+    }
+    demand(scalar("SELECT enabled FROM users WHERE id=? AND type='user'",[$userId]),'Account unavailable.',403);
+    if(is_file("$privateDir/dirty"))rebuild_cache();
+    // Room navigation only invokes read-only rendering hooks.
+    $refreshCache=$op!=='open';
+    if($refreshCache)write_private('dirty','1');
+    db()->beginTransaction();
+    if($op==='sync'){
+        $unread=synchronize($userId,$format);
+        db()->commit();rebuild_cache();
+        json_reply(['revision'=>file_get_contents("$privateDir/$userId.rev"),'unread'=>$unread]);return;
+    }
+    if($session['mode']==='browser'){hidden_input('session',$token);hidden_input('csrf',$session['csrf']);}
+    if($native)hidden_input('format','native');
+    portal($op);
+    ob_start();
+    try{output();$body=ob_get_clean();}catch(Throwable $err){ob_end_clean();throw $err;}
+    db()->commit();
+    if($refreshCache)rebuild_cache();
+    if(isset($welcome)){
+        [$email,$name]=$welcome;
+        try{$sent=function_exists('mail') && mail($email,tr('Communicator account'),tr('Your username is').' '.$name);}
+        catch(Throwable){$sent=false;}
+        if(!$sent){
+            $nodes=[];group('Account created');p(tr('The welcome email could not be sent.'));login_form();output();return;
+        }
+    }
+    echo $body;
+}catch(Throwable $e){
+    if(isset($config)){try{if(db()->inTransaction())db()->rollBack();}catch(Throwable){}}
+    $known=$e instanceof RequestError;
+    http_response_code($known?$e->getCode():500);
+    if(!$known)error_log('Communicator: '.get_class($e).' at '.basename($e->getFile()).':'.$e->getLine());
+    $nodes=[];group('Request failed');p($known?$e->getMessage():tr('Server error. Check the server log and database configuration.'));
+    if(isset($session,$token) && $session['mode']==='browser'){hidden_input('session',$token);hidden_input('csrf',$session['csrf']);action('open','Home');}
+    else login_form();
+    if($native)render_native($nodes,30,40);else render_html($nodes);
+}

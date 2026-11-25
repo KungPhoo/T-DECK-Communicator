@@ -1,0 +1,46 @@
+CREATE TABLE users (
+ id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ username VARCHAR(64) NOT NULL UNIQUE,
+ type ENUM('user','app') NOT NULL,
+ password_hash VARCHAR(255), role ENUM('user','admin') NOT NULL DEFAULT 'user',
+ enabled BOOLEAN NOT NULL DEFAULT TRUE
+) ENGINE=InnoDB;
+CREATE TABLE rooms (
+ id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ name VARCHAR(160) NOT NULL, app VARCHAR(48) NOT NULL DEFAULT '',
+ changed_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+) ENGINE=InnoDB;
+CREATE TABLE room_members (
+ room_id INT UNSIGNED NOT NULL, user_id INT UNSIGNED NOT NULL,
+ role ENUM('owner','member') NOT NULL DEFAULT 'member',
+ PRIMARY KEY(room_id,user_id),
+ FOREIGN KEY(room_id) REFERENCES rooms(id) ON DELETE CASCADE,
+ FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+CREATE TABLE messages (
+ id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, room_id INT UNSIGNED NOT NULL,
+ sender_id INT UNSIGNED NOT NULL, title VARCHAR(200) NOT NULL, text MEDIUMTEXT NOT NULL,
+ app_data JSON NOT NULL, event_at DATETIME, event_done_at DATETIME,
+ last_changed_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ INDEX(room_id,last_changed_at), INDEX(event_done_at,event_at),
+ FOREIGN KEY(room_id) REFERENCES rooms(id) ON DELETE CASCADE,
+ FOREIGN KEY(sender_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+CREATE TABLE unread_messages (
+ user_id INT UNSIGNED NOT NULL, message_id INT UNSIGNED NOT NULL,
+ PRIMARY KEY(user_id,message_id), FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+ FOREIGN KEY(message_id) REFERENCES messages(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+CREATE TABLE favorites (
+ user_id INT UNSIGNED NOT NULL, target_type ENUM('room','message','user') NOT NULL,
+ target_id INT UNSIGNED NOT NULL, last_changed_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ PRIMARY KEY(user_id,target_type,target_id), FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+CREATE TABLE settings (
+ user_id INT UNSIGNED NOT NULL, name VARCHAR(64) NOT NULL, value VARCHAR(255) NOT NULL,
+ PRIMARY KEY(user_id,name), FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+CREATE TABLE message_usage (
+ user_id INT UNSIGNED NOT NULL, month_start DATE NOT NULL, sent INT UNSIGNED NOT NULL,
+ PRIMARY KEY(user_id,month_start), FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;

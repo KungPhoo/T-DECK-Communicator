@@ -1,0 +1,143 @@
+<?php
+function context(array $room,int $view): array {
+    global $userId,$format;
+    return ['room_id'=>(int)$room['id'],'view_room_id'=>$view,'user_id'=>$userId,'app'=>$room['app'],'format'=>$format];
+}
+function room_link(string $label,int $id): void {nav($label,['op'=>'open','room_id'=>$id]);}
+function page_rows(string $sql,array $args,callable $render,array $keep=[]): void {
+    global $page,$perPage,$ctx;
+    $offset=$page*$perPage;
+    $limit=$perPage+1;
+    $rows=query("$sql LIMIT $limit OFFSET $offset",$args)->fetchAll();
+    $route=['op'=>'open','room_id'=>$ctx['view_room_id']]+$keep;
+    if($page) nav(tr('< Previous'),$route+['page'=>$page-1]);
+    foreach(array_slice($rows,0,$perPage) as $row) $render($row);
+    if(count($rows)>$perPage)nav(tr('More… >'),$route+['page'=>$page+1]);
+}
+function message_link(array $m): void {
+    global $ctx;
+    nav($m['title'],['op'=>'read','room_id'=>$ctx['view_room_id'],'message_id'=>$m['id']]);
+}
+function default_header(): void {
+    line_input('title','Title');text_input('body','Message');action('send','Send');
+}
+function room_is_protected(string $app): bool {
+    return $app!=='' && (apps()[$app]['persistent']??true);
+}
+function render_room(array $room): void {
+    global $ctx;
+    group($room['name']);
+    $app=$room['app'];
+    if(isset(apps()[$app]) && function_exists("apps\\$app\\renderRoomHeader")) hook($app,'renderRoomHeader',$ctx);
+    else default_header();
+    if(!isset(apps()[$app]) || !function_exists("apps\\$app\\renderRoomList")){
+        page_rows('SELECT * FROM messages WHERE room_id=? ORDER BY last_changed_at DESC,id DESC',[$room['id']],function($m)use($app){
+            global $ctx;
+            if(isset(apps()[$app]) && function_exists("apps\\$app\\renderRoomMessage"))hook($app,'renderRoomMessage',$ctx,$m);
+            else message_link($m);
+        });
+    }else hook($app,'renderRoomList',$ctx);
+    if(isset(apps()[$app]) && function_exists("apps\\$app\\renderRoomFooter"))hook($app,'renderRoomFooter',$ctx);
+    else {
+        if(!(apps()[$app]['single_room']??false))action('invite_form','Invite a member');
+        if($room['role']==='owner' && !room_is_protected($app))action('delete_room_form','Delete room');
+    }
+}
+function can_delete(array $room,array $m): bool {
+    global $userId;
+    return (int)$m['sender_id']===$userId || $room['role']==='owner';
+}
+function render_message(array $m,array $room): void {
+    global $ctx;
+    $app=$room['app'];
+    group($m['title']);
+    p($m['username'].' · '.local_time($m['last_changed_at']));
+    if(isset(apps()[$app]) && function_exists("apps\\$app\\renderMessage"))hook($app,'renderMessage',$ctx,$m);
+    else p($m['text']);
+    if($app!=='' && !isset(apps()[$app]))p(tr('The original app is unavailable.'));
+    if($m['event_at'])p(tr('Scheduled').' · '.local_time($m['event_at']));
+    foreach(hook($app,'getMessageActions',$ctx,$m)??[] as $name=>$label)action($name,$label);
+    room_link(tr('Original room'),$room['id']);
+    if($app==='' && $m['sender_id']==$ctx['user_id'])action('edit_form','Edit message');
+    if(can_delete($room,$m))action('delete_message_form','Delete message');
+    query('DELETE FROM unread_messages WHERE user_id=? AND message_id=?',[$ctx['user_id'],$m['id']]);
+}
+function portal(string $op): void {
+    global $ctx,$userId,$perPage,$page,$username;
+    $view=number('room_id')?:room_for($userId,'home');
+    $room=room_access($view);
+    $mid=number('message_id');
+    $m=$mid?message_access($mid):null;
+    $origin=$m?room_access($m['room_id']):$room;
+    $ctx=context($origin,$view);
+    $page=number('page',0,1000000);
+    $perPage=(int)setting(system_id(),'page_size','20');
+    $kind=$m?'message':'room';$target=$mid?:$view;
+    switch($op){
+    case 'notifications':
+        group('Notifications');
+        $items=synchronize($userId,$ctx['format']);
+        if(!$items)p(tr('No unread messages.'));
+        foreach($items as $item)message_link($item);
+        break;
+    case 'new_room':
+        demand(!$m && $room['app']==='home','Use Home to create a room.');
+        $peer=first('SELECT * FROM users WHERE username=? AND enabled=1',[field('peer',64)]);
+        demand($peer && $peer['username']!=='@system','Unknown recipient.');
+        $app=$peer['type']==='app'?substr($peer['username'],1):'';
+        demand($app==='' || isset(apps()[$app]),'App unavailable.');
+        $view=make_room($userId,field('name',160,false)?:$peer['username'],$app,$peer['id']);break;
+    case 'invite':
+        demand(!$m && !(apps()[$room['app']]['single_room']??false),'This room is private.');
+        $peer=first('SELECT * FROM users WHERE username=? AND enabled=1',[field('peer',64)]);
+        demand($peer && ($peer['type']==='user' || (apps()[substr($peer['username'],1)]['join']??false)),'User cannot join.');
+        query('INSERT INTO room_members(room_id,user_id) VALUES(?,?) ON DUPLICATE KEY UPDATE room_id=VALUES(room_id)',[$view,$peer['id']]);break;
+    case 'delete_room':
+        demand(!$m && $room['role']==='owner' && !room_is_protected($room['app']),'Room deletion unavailable.',403);
+        query("DELETE f FROM favorites f JOIN messages m ON f.target_id=m.id WHERE f.target_type='message' AND m.room_id=?",[$view]);
+        query("DELETE FROM favorites WHERE target_type='room' AND target_id=?",[$view]);
+        query('DELETE FROM rooms WHERE id=?',[$view]);
+        $view=room_for($userId,'home'); break;
+    case 'edit': case 'edit_form':
+        demand($m && $origin['app']==='' && $m['sender_id']==$userId,'Message editing unavailable.',403);
+        if($op==='edit'){
+            query('UPDATE messages SET title=?,text=?,last_changed_at=UTC_TIMESTAMP(6) WHERE id=?',[field('title',200),field('body',32000,false),$mid]);
+            query('UPDATE rooms SET changed_at=UTC_TIMESTAMP(6) WHERE id=?',[$origin['id']]);
+            $m=message_access($mid);
+        }
+        break;
+    case 'delete_message':
+        demand($m && can_delete($origin,$m),'Message deletion unavailable.',403);
+        query("DELETE FROM favorites WHERE target_type='message' AND target_id=?",[$mid]);
+        query('DELETE FROM messages WHERE id=?',[$mid]);$m=null;$mid=0;break;
+    case 'send':
+        demand(!$m && (!isset(apps()[$room['app']]) || !function_exists('apps\\'.$room['app'].'\\renderRoomHeader')),'Use the room controls.');
+        post_message($ctx,$userId,field('title',200),field('body',32000,false));break;
+    case 'star':
+        if(scalar('SELECT 1 FROM favorites WHERE user_id=? AND target_type=? AND target_id=?',[$userId,$kind,$target]))
+            query('DELETE FROM favorites WHERE user_id=? AND target_type=? AND target_id=?',[$userId,$kind,$target]);
+        else query('INSERT INTO favorites(user_id,target_type,target_id) VALUES(?,?,?)',[$userId,$kind,$target]);
+        break;
+    case 'open': $m=null;$mid=0;break;
+    case 'read': case 'delete_message_form': demand($m,'Choose a message.');break;
+    case 'delete_room_form': case 'invite_form': demand(!$m,'Choose a room.');break;
+    default:
+        demand(str_starts_with($op,'app.') && isset(apps()[$ctx['app']]),'Unknown action.');
+        if($m)demand(array_key_exists($op,hook($ctx['app'],'getMessageActions',$ctx,$m)??[]),'Action unavailable.',403);
+        emit_event($ctx,['type'=>'action','trigger'=>$op,'id'=>$mid,'message_id'=>$mid]);
+    }
+    $room=room_access($view);$ctx=context($m?$origin:$room,$view);
+    hidden_input('room_id',$view);
+    if($mid)hidden_input('message_id',$mid);
+    p(b($username.' · '.local_time(gmdate('Y-m-d H:i:s'))));
+    room_link(tr('Home'),room_for($userId,'home'));
+    room_link(tr('Back'),$m?$view:room_for($userId,'home'));
+    $starred=scalar('SELECT 1 FROM favorites WHERE user_id=? AND target_type=? AND target_id=?',[$userId,$mid?'message':'room',$mid?:$view]);
+    action('star',$starred?'★ Remove favorite':'☆ Add favorite');
+    action('notifications','Check notifications');action('logout','Sign out');
+    if($op==='edit_form'){group('Edit message');line_input('title','Title',$m['title']);text_input('body','Message',$m['text']);action('edit','Save changes');}
+    elseif($op==='invite_form'){group('Invite a member');line_input('peer','Username');action('invite','Invite');}
+    elseif($op==='delete_room_form' || $op==='delete_message_form'){group('Confirm deletion');action($mid?'delete_message':'delete_room','Confirm delete');}
+    elseif($m)render_message($m,$origin);
+    else render_room($room);
+}

@@ -1,0 +1,34 @@
+<?php
+namespace apps\calendar;
+function renderRoomHeader($ctx){
+    $now=new \DateTimeImmutable('now',\zone());
+    $month=\field('month',7,false)?:$now->format('Y-m');
+    \demand(preg_match('/^[1-9]\d{3}-(0[1-9]|1[0-2])$/D',$month),'Enter month as YYYY-MM.');
+    $first=new \DateTimeImmutable($month.'-01',\zone());
+    $utc=new \DateTimeZone('UTC');
+    $end=$first->modify('+1 month');
+    $days=[];
+    foreach(\query('SELECT event_at FROM messages WHERE room_id=? AND event_at>=? AND event_at<?',[$ctx['room_id'],$first->setTimezone($utc)->format('Y-m-d H:i:s'),$end->setTimezone($utc)->format('Y-m-d H:i:s')]) as $r)$days[(int)\local_time($r['event_at'],'j')]=true;
+    \group($month);
+    $rows=[['Mo','Tu','We','Th','Fr','Sa','Su']];
+    $cells=array_fill(0,(int)$first->format('N')-1,'    ');
+    for($d=1;$d<=(int)$first->format('t');$d++){
+        $day=sprintf('%2d',$d);
+        $cell=isset($days[$d])?'['.$day.']':' '.$day.' ';
+        if($now->format('Y-m')===$month && $d==(int)$now->format('j'))$cell=':'.trim($cell).':';
+        $cells[]=$cell;
+    }
+    \table(array_merge($rows,array_chunk($cells,7)));
+    \line_input('month','Show month (YYYY-MM)',$month);\action('app.month','Show month');
+    \date_input('date','Reminder date',$now->format('Y-m-d'));\time_input('time','Local time');\line_input('title','Title');\text_input('body','Appointment details');\action('app.add','Create event');
+}
+function handleEvent($ctx,$e){
+    if($e['type']==='scheduled'){\reminder($ctx,$e);return;}
+    if($e['type']!=='action' || $e['trigger']==='app.month')return;
+    \demand($e['trigger']==='app.add' && !$e['message_id'],'Unknown calendar action.');
+    $s=\field('date',10).' '.\field('time',5);
+    $when=\DateTimeImmutable::createFromFormat('!Y-m-d H:i',$s,\zone());
+    \demand($when && $when->format('Y-m-d H:i')===$s && $when->getTimestamp()>time(),'Enter a valid future local time.');
+    $utc=gmdate('Y-m-d H:i:s',$when->getTimestamp());
+    \post_message($ctx,$ctx['user_id'],\field('title',200),\field('body',32000,false),['due_utc'=>$utc],$utc);
+}
