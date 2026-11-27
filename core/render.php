@@ -72,28 +72,64 @@ function render_html(array $nodes): void {
     if($group){echo '</div>';}
     echo '</form></html>';
 }
-function render_native(array $nodes,int $width,int $height): void {
-    $lines=[]; $controls=[]; $hidden=[];
-    $wrap=function(string $s) use (&$lines,$width) {
-        foreach(explode("\n",$s) as $part) {
-            $line=''; $cells=0;
-            foreach(mb_str_split($part) as $char){
-                $w=mb_strwidth($char);
-                if($cells+$w>$width){$lines[]=$line;$line='';$cells=0;}
-                $line.=$char;$cells+=$w;
-            }
-            $lines[]=$line;
-        }
-    };
-    foreach($nodes as [$type,$v]){
-        if($type==='input' && $v['type']==='hidden'){$hidden[$v['name']]=$v['default'];continue;}
-        if($type==='table'){foreach($v as $row)$wrap(implode(' ',$row));continue;}
-        if($type==='input' || (is_array($v) && isset($v['route']))){
-            $idx=count($controls)+1;
-            $controls[]=['row'=>count($lines),'id'=>$idx]+$v;
-            $wrap("[$idx] ".$v['label'].($type==='input'?' '.$v['default']:''));
-        } else $wrap(match($type){'hr'=>str_repeat('-',$width),'group'=>'# '.$v,default=>is_array($v)?$v['bold']:$v});
+function local_substitution(string $type, string $identifier): void {
+    node('substitution', [$type, $identifier]);
+}
+
+function native_command(string $id, string ...$fields): void {
+    foreach ($fields as $field) {
+        $id .= "\t".str_replace(["\t", "\x1D"], ' ', $field);
     }
-    header('Content-Type: application/json; charset=UTF-8');
-    echo json_encode(compact('width','height','lines','controls','hidden')+['version'=>1],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+    echo $id, "\x1D";
+}
+
+function native_inline($value): void {
+    if (is_array($value) && isset($value['route'])) {
+        native_command('a', http_build_query($value['route']), $value['label']);
+    } else {
+        native_command('T', is_array($value) ? $value['bold'] : (string)$value);
+    }
+}
+
+function render_native(array $nodes, int $width, int $height): void {
+    header('Content-Type: text/plain; charset=UTF-8');
+    $inputs = ['text'=>'i', 'number'=>'i', 'textarea'=>'I', 'checkbox'=>'b',
+               'date'=>'d', 'time'=>'t'];
+    foreach ($nodes as [$type, $v]) {
+        switch ($type) {
+        case 'input':
+            if ($v['type'] === 'hidden') {
+                native_command('h', $v['name'], $v['default']);
+                break;
+            }
+            if (!isset($inputs[$v['type']])) {
+                throw new UnexpectedValueException('Unsupported native input type');
+            }
+            $default = $v['type'] === 'checkbox' ? ($v['default'] ? '1' : '0') : $v['default'];
+            native_command($inputs[$v['type']], $v['label'], $v['name'], (string)$default);
+            native_command('n');
+            if (isset($v['submit_op'])) {
+                native_inline(href(['op'=>$v['submit_op']], $v['label']));
+                native_command('n');
+            }
+            break;
+        case 'table':
+            foreach ($v as $row) {
+                $first = true;
+                foreach ($row as $cell) {
+                    if (!$first) native_command('T', ' ');
+                    native_inline($cell);
+                    $first = false;
+                }
+                native_command('n');
+            }
+            break;
+        case 'br': native_command('n'); break;
+        case 'hr': native_command('-'); native_command('n'); break;
+        case 'substitution': native_command('s', ...$v); break;
+        default:
+            native_inline($v);
+            native_command('n');
+        }
+    }
 }
