@@ -14,36 +14,31 @@ Drawing the character pixels uses 256 in-rom character bytes and
 Whenever a new character is missing, it's added to the next
 table index, wrapping around.
 
-
 ## Server Command language
-The output text is sent in a pre-formatted way. The server must know the
-screen resolution for this.
+The interface language is described in concept.md `Native Terminal Protocol`.
 
-All indices and lengths in the commands refer to UTF-32 codepoints.
+Internally prepare the final screen output in UTF-32 format in memory
+and scroll a viewport portion of it tot he screen.
+When encountering an input field, remember the start position and length
+in the UTF-32 screen buffer.
 
-The first character indicates the type of the following parameters.
-All parameters are separated by the tab character. Individual commands are
-separated by the newline character.
+Add an inverse character on the screen. A, B, C, ...
 
-### Parameters
-
-| Command | Parameters | Description |
-| --- | --- | --- |
-| L | start_index length url | A simple link URL |
-| i | start_index length variable_name default_value | A single line text input |
-| I | start_index length variable_name default_value | A multiline text input |
-| d | start_index length variable_name default_value | Date input |
-| t | start_index length variable_name default_value | Time input |
-| h | variable_name value | Hidden input |
-| T | text | The final page source in UTF-8 format. This is the last command |
+Store the input like:
+- key character for the input
+- variable name
+- variable value
+- start index in UTF-32 buffer
+- width in that buffer
+- (optionally) height in that buffer for text area input
 
 ### Interaction
-Each user input field will print an inverse character at the start of the
-input field of the text view, starting with 'A'. The server will leave
-a space character at this place.
-
-When the user presses any of these keys, the input field scrolls into view,
-a popup appears, where the actual input happens.
+When pressing one of the inverse character keys, the input can be made
+in a popup dialog.
+Scroll this input nicely into view.
+Store the variable values and print the new input values in the screen space
+that was initially reserved for that input. Truncate longer texts on the
+screen.
 
 ### Example Screen
 
@@ -84,5 +79,5 @@ An incoming phone call will generate a new screen
 with an accept and decline button.
 
 ### SMS messages
-TODO
+SMS needs an app installed, that 
 

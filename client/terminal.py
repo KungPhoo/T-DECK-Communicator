@@ -9,6 +9,7 @@ from pathlib import Path
 import select
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -33,6 +34,8 @@ class Client:
     def post(self, **fields):
         body = dict(fields, format='native', width=self.width, height=self.height)
         headers = {'Authorization': 'Bearer ' + self.token} if self.token else {}
+        if self.token:
+            body['bearer'] = self.token
         request = urllib.request.Request(self.url, urllib.parse.urlencode(body).encode(), headers)
         with self.http.open(request, timeout=20) as response:
             return None if response.status == 204 else json.load(response)
@@ -84,6 +87,8 @@ class Screen:
         else:
             read = getpass.getpass if c['type'] == 'password' else input
             self.values[name] = read(safe(c['label']) + ': ')
+        if 'submit_op' in c:
+            return {**self.values, 'op': c['submit_op']}
         print('Updated', safe(c['label']))
         return None
 
@@ -100,6 +105,23 @@ def remember(path, token):
     with os.fdopen(fd, 'w') as handle:
         handle.write(token)
     os.replace(name, path)
+
+
+def read_command(notify):
+    if os.name == 'nt':
+        # Windows select() only accepts sockets. Let readline handle console editing.
+        if sys.stdin.isatty():
+            import msvcrt
+            deadline = time.monotonic() + 15
+            while not msvcrt.kbhit():
+                if time.monotonic() >= deadline:
+                    notify()
+                    deadline = time.monotonic() + 15
+                time.sleep(0.1)
+    else:
+        while not select.select([sys.stdin], [], [], 15)[0]:
+            notify()
+    return sys.stdin.readline()
 
 
 def main():
@@ -121,15 +143,18 @@ def main():
     if page is None:
         auth = client.post(op='login', user=input('Username: '), password=getpass.getpass())
         client.token = auth['bearer']
+        try:
+            page = client.post(op='open')
+        except urllib.error.HTTPError as error:
+            if error.code == 401:
+                sys.exit('Login succeeded, but the server rejected the new session. Check that the updated core/authenticate.php is deployed.')
+            raise
         remember(path, client.token)
-        page = client.post(op='open')
     screen = Screen(page, args.height)
     while True:
         controls = screen.draw()
         print('[number] select · + / - scroll · q quit', flush=True)
-        while not select.select([sys.stdin], [], [], 15)[0]:
-            client.notifications()
-        line = sys.stdin.readline()
+        line = read_command(client.notifications)
         if not line or line.strip() == 'q':
             return
         choice = line.strip()
@@ -154,5 +179,12 @@ def main():
 if __name__ == '__main__':
     try:
         main()
+    except urllib.error.HTTPError as error:
+        try:
+            lines = json.load(error)['lines']
+            detail = ' '.join(safe(line).strip() for line in lines if line.strip())
+        except (ValueError, KeyError, TypeError):
+            detail = str(error.reason)
+        sys.exit(f'HTTP {error.code}: {detail}')
     except (ValueError, OSError, KeyboardInterrupt) as error:
         sys.exit(str(error))

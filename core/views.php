@@ -57,7 +57,7 @@ function render_message(array $m,array $room): void {
     if($app!=='' && !isset(apps()[$app]))p(tr('The original app is unavailable.'));
     if($m['event_at'])p(tr('Scheduled').' · '.local_time($m['event_at']));
     foreach(hook($app,'getMessageActions',$ctx,$m)??[] as $name=>$label)action($name,$label);
-    room_link(tr('Original room'),$room['id']);
+    room_link('🔙'.$room['name'],$room['id']);
     if($app==='' && $m['sender_id']==$ctx['user_id'])action('edit_form','Edit message');
     if(can_delete($room,$m))action('delete_message_form','Delete message');
     query('DELETE FROM unread_messages WHERE user_id=? AND message_id=?',[$ctx['user_id'],$m['id']]);

@@ -18,7 +18,13 @@ function start_login(string $mode): array {
 }
 function authenticate(): array {
     global $privateDir;
-    $auth=$_SERVER['HTTP_AUTHORIZATION']??'';
+    $auth=$_SERVER['HTTP_AUTHORIZATION']??$_SERVER['REDIRECT_HTTP_AUTHORIZATION']??'';
+    // Some CGI deployments omit Authorization. Native clients can also use the POST body.
+    if($auth==='' && isset($_POST['bearer'])){
+        demand(is_string($_POST['bearer']),'Invalid bearer token.',401);
+        $auth='Bearer '.$_POST['bearer'];
+    }
+    unset($_POST['bearer']);
     $native=$auth!=='';
     if($native){
         demand(preg_match('/^Bearer ([a-f0-9]{64})$/D',$auth,$m),'Invalid bearer token.',401);

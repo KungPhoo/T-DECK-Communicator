@@ -485,7 +485,8 @@ Each function call will generate a separate line with a line break
 Functions:
 
 - `group(title)` - Begins a new grouped box with title.
-                   Groups end when a new group starts
+                   Groups get closed when a new group starts
+                   or the document ends
 - `p($text)` - Text paragraph
 - `hr()` - Horizontal rule
 - `br()` - End the current paragraph and start a new one
@@ -509,22 +510,56 @@ All input is wrapped in
 The CSRF token is posted as a `hidden_input()` variable.
 
 #### Native Terminal Protocol
+
+The final device will have
 - Fixed screen character cell grid (e.g. 30x40)
-- UTF-8 transmission.
-- Server-side text layout.
-- Separate interactive control metadata.
+- Cache-file based text layout.
 - UTF-32 scrollable page buffer.
+- Separate interactive control metadata.
 - 128 Fixed and 128 dynamically cached bitmap glyphs.
 - Keyboard shortcuts for visible controls.
 - Local input editing.
-- POST requests for actions.
-- No application-specific logic in the firmware.
+
+For the server, that means
+- UTF-8 byte stream
+- POST requests for actions
+- No application-specific logic in the firmware
+
+The file format to communicate with the device is thus:
+
+- command_id
+- field_separator
+- argument_1
+- [field_separator argument_2 [...] ] 
+- end_command
+
+Where
+| command_id | command | arguments |
+| --- | --- | --- | --- |
+| T | Text              | Text                             |
+| i | Line input        | Label            , name, default |
+| I | Text area         | Label            , name, default |
+| b | Checkbox          | Label            , name, default |
+| d | Date input        | Label            , name, default |
+| t | Time input        | Label            , name, default |
+| h | Hidden input      | Name             , value         |
+| a | Action            | Action identifier, label         |
+| s | Local substitution| Type             , identifier    |
+| - | Horizontal line   | None             ,               |
+| n | Newline           | None             ,               |
+
+Each command ends with an group separator character `0x1D`.
+The arguments are separated by the `0x09` tab character.
+These characters are to be replaced by space characters in the text to send.
 
 #### TODO: SMS Messages
 How to use SMS on the T-Deck?
-Idea: Keep SMS on device, send an ID to the server.
-When rendering the message in message view, substitute the id-placeholder
-with the locally stored SMS message.
+Idea:
+- Keep SMS on device, send an ID to the server.
+- When rendering the message in message view, substitute the id-placeholder
+  with the locally stored SMS message.
+- the app `@sms` finds or creates a `contact` and stores in in the message's
+  `app_data`
 
 
 ## PHP Files

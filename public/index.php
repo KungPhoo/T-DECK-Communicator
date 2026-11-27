@@ -10,7 +10,8 @@ date_default_timezone_set('UTC');
 umask(0077);
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
-header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+// TODO why? style-src 'unsafe-inline'
+header("Content-Security-Policy: default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
 header('X-Content-Type-Options: nosniff');
 $nodes=[];$eventCount=0;
 $format=$_GET['format']??$_POST['format']??'html';

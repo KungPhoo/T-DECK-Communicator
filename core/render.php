@@ -1,6 +1,6 @@
 <?php
 function node(string $type, mixed $value): void { $GLOBALS['nodes'][] = [$type,$value]; }
-function group($title){node('group',tr($title));}
+function group($title){node('group',tr($title));} // ends an open group, starts a new one
 function p($text){node('p',$text);}
 function hr(){node('hr','');}
 function br(){node('br','');}
@@ -18,7 +18,11 @@ function href($url,$displayText){
 }
 function nav($label,array $params){li(href($params,$label));}
 function control($type,$name,$label,$default=''){node('input',compact('type','name','label','default'));}
-function line_input($name,$label,$default=''){control('text',$name,tr($label),$default);}
+function line_input($name,$label,$default='',?string $submitOp=null){
+    $input=['type'=>'text','name'=>$name,'label'=>tr($label),'default'=>$default];
+    if($submitOp!==null)$input['submit_op']=$submitOp;
+    node('input',$input);
+}
 function text_input($name,$label,$default=''){control('textarea',$name,tr($label),$default);}
 function number_input($name,$label,$default=''){control('number',$name,tr($label),$default);}
 function bool_input($name,$label,$default=''){control('checkbox',$name,tr($label),$default);}
@@ -34,13 +38,21 @@ function inline_html($s): string {
 }
 function render_html(array $nodes): void {
     header('Content-Type: text/html; charset=UTF-8');
-    echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Communicator</title><style>
-    *{box-sizing:border-box}body{margin:0 auto;padding:1rem;max-width:46rem;background:#f5f4ec;color:#172b26;font:16px/1.45 monospace}h1{font-size:1.4rem;border-bottom:3px solid;padding-bottom:.4rem}h2{font-size:1.12rem;color:#215448}button,input,textarea{font:inherit;max-width:100%}button{background:#fffdf7;color:#164c40;border:1px solid #677e72;border-radius:3px;padding:.3rem .55rem;margin:.15rem 0;cursor:pointer}label{display:block;margin:.45rem 0}input,textarea{display:block;padding:.3rem}textarea{width:100%}ul{padding-left:1.3rem}td{padding:.1rem .25rem}pre{overflow:auto}p{overflow-wrap:anywhere}</style><h1>Communicator</h1><form method="post" action="index.php">';
+    echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><head><link rel="stylesheet" type="text/css" href="style.css" /></head><title>Communicator</title><h1>Communicator</h1><form method="post" action="index.php">';
     $list=false;
+    $group=false;
     foreach ($nodes as [$type,$v]) {
         if ($list && $type!=='li') {echo '</ul>'; $list=false;}
         switch ($type) {
-        case 'group': echo '<h2>'.esc($v).'</h2>';break;
+        case 'group': {
+            if($list) {echo '</ul>';}
+            $list=false;
+            if($group){echo '</div>';}
+            $group=true;
+            echo '<div class="group">';
+            echo '<h2>'.esc($v).'</h2>';
+            break;
+        }
         case 'li': if (!$list) {echo '<ul>'; $list=true;} echo '<li>'.inline_html($v).'</li>';break;
         case 'p': echo '<p>'.inline_html($v).'</p>';break;
         case 'action': echo inline_html($v).' ';break;
@@ -57,6 +69,7 @@ function render_html(array $nodes): void {
         }
     }
     if($list) echo '</ul>';
+    if($group){echo '</div>';}
     echo '</form></html>';
 }
 function render_native(array $nodes,int $width,int $height): void {
