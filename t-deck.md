@@ -1,4 +1,3 @@
-
 # The T-Deck OS
 For the T-Deck, I target a text-only output of 30x40 characters, Unicode.
 
