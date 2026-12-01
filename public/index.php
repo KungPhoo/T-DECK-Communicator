@@ -56,17 +56,15 @@ try{
         $op='open';
     }else [$session,$token]=authenticate();
     $userId=$session['id'];$username=$session['username'];
+    if($native)header('X-Communicator-User-Id: '.$userId);
     if($op==='logout'){
         unlink("$privateDir/session-".hash('sha256',$token));
+        if($native){http_response_code(204);return;}
         login_form();output();return;
     }
     if($poll){
-        $due=(int)@file_get_contents("$privateDir/$userId.event");
-        $revision=@file_get_contents("$privateDir/$userId.rev");
-        $since=field('revision',64,false);
-        $changed=$since!=='' ? $since!==$revision : (int)@file_get_contents("$privateDir/$userId.flag")>0;
-        if(is_file("$privateDir/dirty") || $revision===false || $changed || ($due && $due<=time()))json_reply(['sync'=>true]);
-        else http_response_code(204);
+        require_once __DIR__.'/../core/status.php';
+        poll_status($privateDir,$userId);
         return;
     }
     demand(scalar("SELECT enabled FROM users WHERE id=? AND type='user'",[$userId]),'Account unavailable.',403);
@@ -103,6 +101,6 @@ try{
     if(!$known)error_log('Communicator: '.get_class($e).' at '.basename($e->getFile()).':'.$e->getLine());
     $nodes=[];group('Request failed');p($known?$e->getMessage():tr('Server error. Check the server log and database configuration.'));
     if(isset($session,$token) && $session['mode']==='browser'){hidden_input('session',$token);hidden_input('csrf',$session['csrf']);action('open','Home');}
-    else login_form();
+    elseif(!$native)login_form();
     if($native)render_native($nodes,30,40);else render_html($nodes);
 }

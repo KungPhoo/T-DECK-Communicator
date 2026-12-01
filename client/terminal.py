@@ -20,24 +20,36 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Client:
-    def __init__(self, url, width, height, form_bearer=False):
+    def __init__(self, url, width, height, form_bearer=True):
         parsed = urllib.parse.urlsplit(url)
         if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.query or parsed.fragment:
             raise ValueError('Expected an HTTPS endpoint URL without credentials or a query.')
         self.url = url
+        self.poll_url = urllib.parse.urljoin(url, 'poll.php')
         self.form_bearer = form_bearer
         self.width, self.height = width, height
         self.token = ''
         self.revision = ''
+        self.user_id = None
         self.http = urllib.request.build_opener(NoRedirect())
 
     def post(self, **fields):
-        body = dict(fields, format='native', width=self.width, height=self.height)
-        headers = {'Authorization': 'Bearer ' + self.token} if self.token else {}
-        if self.token and self.form_bearer:
-            body['bearer'] = self.token
-        request = urllib.request.Request(self.url, urllib.parse.urlencode(body).encode(), headers)
+        if fields.get('op') == 'status' and self.user_id is not None:
+            endpoint = self.poll_url
+            body = {'user_id': self.user_id, 'revision': fields.get('revision', '')}
+            headers = {}
+        else:
+            endpoint = self.url
+            body = dict(fields, format='native', width=self.width, height=self.height)
+            headers = {'Authorization': 'Bearer ' + self.token} if self.token else {}
+            if self.token and self.form_bearer:
+                body['bearer'] = self.token
+        request = urllib.request.Request(endpoint, urllib.parse.urlencode(body).encode(), headers)
         with self.http.open(request, timeout=20) as response:
+            if endpoint == self.url:
+                user_id = response.headers.get('X-Communicator-User-Id')
+                if user_id:
+                    self.user_id = int(user_id)
             if response.status == 204:
                 return None
             if response.headers.get_content_type() == 'application/json':
@@ -227,7 +239,7 @@ def main():
     parser.add_argument('url')
     parser.add_argument('--width', type=int, choices=range(12, 241), default=30, metavar='12..240')
     parser.add_argument('--height', type=int, choices=range(4, 161), default=40, metavar='4..160')
-    parser.add_argument('--form-bearer', action='store_true',
+    parser.add_argument('--form-bearer', action=argparse.BooleanOptionalAction, default=True,
                         help='also send the session token in the POST body for PHP hosts that require it')
     args = parser.parse_args()
     client = Client(args.url, args.width, args.height, args.form_bearer)
@@ -252,7 +264,7 @@ def main():
             page = client.post(op='open')
         except urllib.error.HTTPError as error:
             if error.code == 401:
-                sys.exit('Login succeeded, but the server rejected the new session. Check bearer-token handling on the PHP host.')
+                sys.exit('Login succeeded, but opening the session returned 401: ' + error_detail(error))
             raise
         remember(path, client.token)
     screen = Screen(page, args.height, args.width)

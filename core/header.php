@@ -84,10 +84,13 @@ function rebuild_cache(): void {
         $id = $u['id'];
         $next = scalar('SELECT UNIX_TIMESTAMP(MIN(m.event_at)) FROM messages m JOIN room_members rm ON rm.room_id=m.room_id WHERE rm.user_id=? AND m.event_done_at IS NULL',[$id]);
         write_private("$id.event",(string)(int)$next);
-        $unread = scalar('SELECT COUNT(*) FROM unread_messages WHERE user_id=?',[$id]);
-        write_private("$id.flag",(string)$unread);
+        $unread = 0;
         $hash=hash_init('sha256');
-        foreach(query('SELECT message_id FROM unread_messages WHERE user_id=? ORDER BY message_id',[$id]) as $r)hash_update($hash,$r['message_id'].',');
+        foreach(query('SELECT u.message_id FROM unread_messages u JOIN messages m ON m.id=u.message_id WHERE u.user_id=? AND m.sender_id<>u.user_id ORDER BY u.message_id',[$id]) as $r){
+            $unread++;
+            hash_update($hash,$r['message_id'].',');
+        }
+        write_private("$id.flag",(string)$unread);
         hash_update($hash,'@'.(int)$next);
         write_private("$id.rev",hash_final($hash));
     }

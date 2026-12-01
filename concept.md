@@ -88,6 +88,10 @@ There's an api to poll for new notifications for each user.
    and synchronization state
 
 
+poll.php accepts an anonymous POST with user_id and an optional revision.
+It calls the existing poll_status($privateDir, $userId) directly and
+returns its result: 204 No Content or 200 {"sync":true}
+
 ---
 
 # Apps
@@ -491,7 +495,7 @@ Functions:
 - `hr()` - Horizontal rule
 - `br()` - End the current paragraph and start a new one
 - `li($text)` - List item (HTML lists automatically wrap in `ul` tags)
-- `table($cell_text_array)`
+- `table($cell_text_array)` - only plain text is allowed in tables!
 - `pre($text_with_newlines)` - Pre-formatted text with `\n` newlines.
 - Input fields - each has parameters: `(variable_name, label, defaultValue="")`
   - `line_input`- Single line
@@ -535,22 +539,26 @@ The file format to communicate with the device is thus:
 
 Where
 | command_id | command | arguments |
-| --- | --- | --- | --- |
-| T | Text              | Text                             |
-| i | Line input        | Label            , name, default |
-| I | Text area         | Label            , name, default |
-| b | Checkbox          | Label            , name, default |
-| d | Date input        | Label            , name, default |
-| t | Time input        | Label            , name, default |
-| h | Hidden input      | Name             , value         |
-| a | Action            | Action identifier, label         |
-| s | Local substitution| Type             , identifier    |
-| - | Horizontal line   | None             ,               |
-| n | Newline           | None             ,               |
+| --- | --- | --- | ---  |
+| T | Text               | Text                             |
+| > | Start of list items| None                             |
+| c | Cells of a table   | cell1, cell2, ...                |
+| i | Line input         | Label            , name, default |
+| I | Text area          | Label            , name, default |
+| b | Checkbox           | Label            , name, default |
+| d | Date input         | Label            , name, default |
+| t | Time input         | Label            , name, default |
+| h | Hidden input       | Name             , value         |
+| a | Action             | Action identifier, label         |
+| s | Local substitution | Type             , identifier    |
+| - | Horizontal line    | None             ,               |
+| n | Newline            | None             ,               |
 
 Each command ends with an group separator character `0x1D`.
 The arguments are separated by the `0x09` tab character.
 These characters are to be replaced by space characters in the text to send.
+
+The `n` newline is used to end a list item.
 
 #### TODO: SMS Messages
 How to use SMS on the T-Deck?

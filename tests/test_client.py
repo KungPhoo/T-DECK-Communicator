@@ -87,11 +87,19 @@ class ScreenTests(unittest.TestCase):
         with patch.object(c.http, 'open') as remote:
             response = remote.return_value.__enter__.return_value
             response.status = 204
+            response.headers.get.return_value = '7'
+            c.post(op='open')
             self.assertIsNone(c.post(op='status'))
             req = remote.call_args.args[0]
-            self.assertEqual(req.get_header('Authorization'), 'Bearer abc')
-            self.assertIn(b'op=status', req.data)
-            self.assertNotIn(b'abc', req.data)
+            self.assertIsNone(req.get_header('Authorization'))
+            self.assertEqual(req.data, b'user_id=7&revision=')
+            self.assertEqual(req.full_url, 'https://example.com/poll.php')
+            c.post(op='sync')
+            self.assertEqual(remote.call_args.args[0].full_url, c.url)
+            self.assertIn(b'bearer=abc', remote.call_args.args[0].data)
+            c.form_bearer = False
+            c.post(op='open')
+            self.assertNotIn(b'bearer=', remote.call_args.args[0].data)
 
     def test_control_characters(self):
         self.assertNotIn('\x1b', safe('Hello\x1b[2J'))

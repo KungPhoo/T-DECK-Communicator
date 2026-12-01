@@ -53,7 +53,7 @@ function post_message(array $ctx,int $sender,string $title,string $body,array $d
     if($ctx['app']!=='' && !isset(apps()[$ctx['app']])) $body.="\n".tr('The original app is unavailable.');
     query('INSERT INTO messages(room_id,sender_id,title,text,app_data,event_at) VALUES(?,?,?,?,?,?)',[$ctx['room_id'],$sender,$title,$body,json_encode($data,JSON_THROW_ON_ERROR),$due]);
     $id=(int)db()->lastInsertId();
-    query("INSERT INTO unread_messages SELECT rm.user_id,? FROM room_members rm JOIN users u ON u.id=rm.user_id WHERE rm.room_id=? AND u.type='user' AND rm.user_id<>?",[$id,$ctx['room_id'],$sender]);
+    query("INSERT INTO unread_messages SELECT rm.user_id,? FROM room_members rm JOIN users u ON u.id=rm.user_id WHERE rm.room_id=? AND u.type='user'",[$id,$ctx['room_id']]);
     query('UPDATE rooms SET changed_at=UTC_TIMESTAMP(6) WHERE id=?',[$ctx['room_id']]);
     foreach(query("SELECT u.username FROM users u JOIN room_members rm ON rm.user_id=u.id WHERE rm.room_id=? AND u.type='app' AND u.enabled=1",[$ctx['room_id']]) as $u){
         $target=$ctx;$target['app']=substr($u['username'],1);
@@ -70,7 +70,7 @@ function synchronize(int $user,string $format): array {
         if(isset(apps()[$m['app']]) && function_exists('apps\\'.$m['app'].'\\handleEvent')) emit_event($ctx,['type'=>'scheduled','trigger'=>'due','id'=>$m['id'],'message_id'=>$m['id']]);
         else post_message($ctx,system_id(),tr('Scheduled message'),$m['title']);
     }
-    return query('SELECT m.id,m.room_id,m.title FROM unread_messages u JOIN messages m ON m.id=u.message_id WHERE u.user_id=? ORDER BY m.id DESC LIMIT 100',[$user])->fetchAll();
+    return query('SELECT m.id,m.room_id,m.title FROM unread_messages u JOIN messages m ON m.id=u.message_id WHERE u.user_id=? AND m.sender_id<>u.user_id ORDER BY m.id DESC LIMIT 100',[$user])->fetchAll();
 }
 function reminder(array $ctx,array $event): void {
     $m=message_access($event['message_id']);
