@@ -9,6 +9,9 @@ function pre($text){node('pre',$text);}
 function table($rows){node('table',$rows);}
 function b($text){return ['bold'=>(string)$text];}
 function href($url,$displayText){
+    if(is_string($url) && preg_match('/^(?:tel|sms):\+?[0-9*#-]{1,32}$/D', $url)){
+        return ['device_uri'=>$url,'label'=>$displayText];
+    }
     if(is_string($url)){
         $query=parse_url($url,PHP_URL_QUERY);
         parse_str($query??$url,$route);
@@ -33,6 +36,7 @@ function action($name,$label){node('action',href(['op'=>$name],tr($label)));}
 function esc($s){return htmlspecialchars((string)$s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
 function inline_html($s): string {
     if (!is_array($s)) return nl2br(esc($s));
+    if (isset($s['device_uri'])) return '<a href="'.esc($s['device_uri']).'">'.esc($s['label']).'</a>';
     if (isset($s['bold'])) return '<strong>'.esc($s['bold']).'</strong>';
     return '<button name="route" value="'.esc(http_build_query($s['route'])).'">'.esc($s['label']).'</button>';
 }
@@ -84,7 +88,9 @@ function native_command(string $id, string ...$fields): void {
 }
 
 function native_inline($value): void {
-    if (is_array($value) && isset($value['route'])) {
+    if (is_array($value) && isset($value['device_uri'])) {
+        native_command('a', $value['device_uri'], $value['label']);
+    } elseif (is_array($value) && isset($value['route'])) {
         native_command('a', http_build_query($value['route']), $value['label']);
     } else {
         native_command('T', is_array($value) ? $value['bold'] : (string)$value);
@@ -95,7 +101,10 @@ function render_native(array $nodes, int $width, int $height): void {
     header('Content-Type: text/plain; charset=UTF-8');
     $inputs = ['text'=>'i', 'number'=>'i', 'textarea'=>'I', 'checkbox'=>'b',
                'date'=>'d', 'time'=>'t'];
+    $grid = ($_POST['native_layout'] ?? '') === 'grid1';
     foreach ($nodes as [$type, $v]) {
+        if ($grid && $type === 'group') { native_command('g', (string)$v); continue; }
+        if ($grid && $type === 'li') { native_command('>'); native_inline($v); native_command('n'); continue; }
         switch ($type) {
         case 'input':
             if ($v['type'] === 'hidden') {
@@ -115,6 +124,10 @@ function render_native(array $nodes, int $width, int $height): void {
             break;
         case 'table':
             foreach ($v as $row) {
+                if ($grid && $row && count($row) < 15 && !array_filter($row, 'is_array')) {
+                    native_command('c', ...array_map('strval', array_values($row)));
+                    continue;
+                }
                 $first = true;
                 foreach ($row as $cell) {
                     if (!$first) native_command('T', ' ');

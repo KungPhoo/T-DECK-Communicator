@@ -46,7 +46,7 @@ python3 client/terminal.py https://your-host.example/index.php
 
 Select a visible control by its number. Input controls edit local values, action controls submit the page, and + / - scroll the UTF-32 buffer. The default viewport is 30 columns by 40 rows. Set --width and --height for other displays. A private per-endpoint file remembers the bearer token. Sign out revokes it.
 
-The terminal client is a runnable reference implementation. client/glyph_cache.hpp implements the embedded renderer's 128 fixed and 128 dynamic bitmap slots. A T-Deck MAX hardware port must supply its display, keyboard, font rasterizer, networking and device credential storage. The package does not include a flashable board image. SMS is deferred as described in the project brief.
+The native C++ firmware for the LILYGO T-Deck MAX is in [client/tdeck](client/tdeck/README.md). That directory contains the PlatformIO project, SD-card files, setup instructions and host tests.
 
 ## Wire format
 

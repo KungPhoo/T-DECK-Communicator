@@ -112,7 +112,21 @@ function portal(string $op): void {
         query('DELETE FROM messages WHERE id=?',[$mid]);$m=null;$mid=0;break;
     case 'send':
         demand(!$m && (!isset(apps()[$room['app']]) || !function_exists('apps\\'.$room['app'].'\\renderRoomHeader')),'Use the room controls.');
-        post_message($ctx,$userId,field('title',200),field('body',32000,false));break;
+        $receipt=field('sms_receipt',32,false);
+        if($receipt===''){
+            post_message($ctx,$userId,field('title',200),field('body',32000,false));
+            break;
+        }
+        demand((bool)preg_match('/^[a-f0-9]{32}$/D',$receipt),'Invalid SMS receipt.');
+        $key='sms_'.$receipt;
+        $recorded=setting($userId,$key,'');
+        demand($recorded==='' || $recorded===(string)$view,'SMS receipt belongs to a different room.',409);
+        if($recorded===''){
+            post_message($ctx,$userId,field('title',200),field('body',32000,false));
+            set_setting($userId,$key,(string)$view);
+        }
+        hidden_input('sms_ack',$receipt);
+        break;
     case 'star':
         if(scalar('SELECT 1 FROM favorites WHERE user_id=? AND target_type=? AND target_id=?',[$userId,$kind,$target]))
             query('DELETE FROM favorites WHERE user_id=? AND target_type=? AND target_id=?',[$userId,$kind,$target]);
@@ -127,6 +141,7 @@ function portal(string $op): void {
         emit_event($ctx,['type'=>'action','trigger'=>$op,'id'=>$mid,'message_id'=>$mid]);
     }
     $room=room_access($view);$ctx=context($m?$origin:$room,$view);
+    if(($_POST['native_layout']??'')==='grid1')hidden_input('sms_receipts','1');
     hidden_input('room_id',$view);
     if($mid)hidden_input('message_id',$mid);
     p(b($username.' · '.local_time(gmdate('Y-m-d H:i:s'))));
