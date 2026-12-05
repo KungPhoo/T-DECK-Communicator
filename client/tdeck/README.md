@@ -18,7 +18,7 @@ Connect a battery for cellular operation. The device starts at its local menu wh
 
 Cellular HTTPS uses a modem TCP socket with certificate-chain and hostname verification on the ESP32. A cellular-only cold boot gets UTC from the network clock reported by the modem. Packet transfers wait for the command UART to become idle. Calls have priority between transfers. Incoming SMS notifications are retained, and a ring interrupts the transfer at a modem-command boundary.
 
-The inactivity timer switches off the frontlight. A keypress wakes it. Touch works while the frontlight is on. After 30 seconds without keyboard or touch input, the ESP32 reduces its CPU clock from 240 to 80 MHz when the modem is idle and there is no call, music or HTTP request. Input restores the active clock, and HTTP transfers use the active clock even when started by a background poll. This applies in all three modes. The ESP32 stays awake to service the modem and network.
+The inactivity timer switches off the frontlight. A keypress wakes it. Touch works while the frontlight is on. After 30 seconds without keyboard or touch input, the ESP32 reduces its CPU clock from 240 to 80 MHz when the modem is idle and there is no call, music or HTTP request. Input restores the active clock, and HTTP transfers use the active clock even when started by a background poll. This applies in all three modes. Enable **Always 80 MHz** in Device settings to keep that clock speed even during input, audio, and HTTP. The default is off.
 
 ### Obtain the root CA certificate
 
@@ -132,7 +132,11 @@ Settings are added to existing cards in memory on startup and written when you s
 
 In Normal mode, entering the device home screen requests a poll as soon as the network and session are ready. Zero disables timed polls.
 
-Keyboard activity and touches on the lit screen restart both light timers. Locking turns both lights off immediately. Zero disables the corresponding activity light. New messages flash the keyboard LED while unlocked. With **View refresh only** enabled the next frame after entering a view gets a full refresh. Same-view changes such as the clock or file selection use partial refreshes. With it disabled, occasional changes trigger a full refresh to clear ghosting. An unchanged frame is skipped in either mode.
+Keyboard activity and touches on the lit screen restart both light timers. Locking turns both lights off immediately and hides the clock. Unlocking restores the current time. Zero disables the corresponding activity light. New messages flash the keyboard LED while unlocked. With **View refresh only** enabled the next frame after entering a view gets a full refresh. Same-view changes such as the clock or file selection use partial refreshes. With it disabled, occasional changes trigger a full refresh to clear ghosting. An unchanged frame is skipped in either mode.
+
+After 30 seconds idle, or immediately on lock, the driver requests registered sleep on an idle cellular modem. Calls and SMS can signal the ESP32 through the modem ring pin. Cellular transfers wake the modem before borrowing its serial port.
+
+While locked, the ESP32 enters light sleep once the modem is asleep or off. Keyboard and modem interrupts wake it immediately. A timer wakes it at most five seconds later for housekeeping, or earlier for a scheduled poll. Active calls, audio, registration, and transfers keep the processor awake. Wi-Fi and Bluetooth pause during light sleep. When a poll is due the client gives configured Wi-Fi up to ten seconds to reconnect, then uses available cellular data. Unlocking restores the configured radios.
 
 Keep the supplied `ringtone.wav` and `notification.wav` at the SD root. The ringtone repeats while an incoming call is ringing. Answering restores modem audio. A newly stored SMS or newly discovered unread server message plays the notification sound. Mute and Do not disturb silence both sounds. An interrupted music track restarts from the beginning after the alert.
 

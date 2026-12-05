@@ -1,0 +1,91 @@
+#include "../src/phone/drivers/A7682EDriver.h"
+#include <cassert>
+
+class ModemPort : public AtTransport {
+public:
+    void write(const char* data, size_t size) override {
+        command.append(data, size);
+        if (command.size() < 2 || command.substr(command.size() - 2) != "\r\n") {
+            return;
+        }
+        command.resize(command.size() - 2);
+        if (command == "AT+CREG?") {
+            input += "+CREG: 0,1\r\n";
+        } else if (command == "AT+CPIN?") {
+            input += "+CPIN: READY\r\n";
+        } else if (command == "AT+CMGL=\"ALL\"") {
+            ++inboxScans;
+        } else if (command == "AT+CPOF") {
+            assert(!dtr);
+            shutdownSent = true;
+        }
+        input += "OK\r\n";
+        command.clear();
+    }
+    int read() override {
+        if (input.empty()) {
+            return -1;
+        }
+        char c = input.front();
+        input.erase(0, 1);
+        return c;
+    }
+    uint32_t now() override { return clock; }
+    void power(bool) override { }
+    void pwrkeyPulse() override { }
+    void setAudioToModem(bool) override { }
+    void setDtr(bool high) override { dtr = high; }
+    std::string command, input;
+    unsigned inboxScans = 0;
+    uint32_t clock = 0;
+    bool dtr = false, shutdownSent = false;
+};
+
+int main() {
+    ModemPort port;
+    A7682EDriver modem(port);
+    auto until = [&](auto condition) {
+        for (int i = 0; i < 1000 && !condition(); ++i) {
+            port.clock += 10;
+            modem.poll();
+        }
+        assert(condition());
+    };
+    modem.begin();
+    until([&] { return modem.canLendSerial(); });
+    modem.sleep();
+    modem.poll();
+    modem.wake(); // An unlock arrived before CSCLK's acknowledgement.
+    modem.poll();
+    assert(!port.dtr);
+
+    auto sleep = [&] {
+        modem.sleep();
+        until([&] { return modem.inRegisteredSleep(); });
+        assert(port.dtr && modem.packetAvailable() && !modem.canLendSerial());
+    };
+    sleep();
+    modem.wake();
+    until([&] { return modem.canLendSerial(); });
+    assert(!port.dtr);
+    sleep();
+    unsigned scans = port.inboxScans;
+    modem.wakeForRing();
+    until([&] { return modem.canLendSerial(); });
+    assert(port.inboxScans > scans);
+
+    sleep();
+    modem.wakeForRing();
+    port.input += "RING\r\n";
+    CallEvent event;
+    bool incoming = false;
+    until([&] {
+        incoming = incoming || (modem.pollCallEvent(event) && event.type == CallEventType::Incoming);
+        return incoming;
+    });
+    port.input += "NO CARRIER\r\n";
+    until([&] { return modem.canLendSerial(); });
+    sleep();
+    modem.shutdown();
+    until([&] { return port.shutdownSent; });
+}

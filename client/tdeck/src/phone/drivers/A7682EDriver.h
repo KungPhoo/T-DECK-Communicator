@@ -154,6 +154,17 @@ public:
     return registered_ && state_ == ModemState::Ready && !smsOnly_ &&
            !shuttingDown_;
   }
+  void wakeForRing() {
+      // RI may precede the UART notification by less than the host wake time.
+      // Recover a stored SMS even if the first bytes of +CMTI were lost.
+      if (asleep_) {
+          drainInboxPending_ = true;
+      }
+      wake();
+  }
+  bool inRegisteredSleep() const {
+      return registered_ && state_ == ModemState::Ready && asleep_ && !wakePending_ && job_ == Job::None && !wantsSomething() && reader_.atBoundary();
+  }
   bool canLendSerial() const {
     return packetAvailable() && job_ == Job::None && !asleep_ &&
            reader_.atBoundary() && !wantsSomething();
