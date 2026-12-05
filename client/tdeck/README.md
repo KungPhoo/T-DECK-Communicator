@@ -141,3 +141,7 @@ While locked, the ESP32 enters light sleep once the modem is asleep or off. Keyb
 Keep the supplied `ringtone.wav` and `notification.wav` at the SD root. The ringtone repeats while an incoming call is ringing. Answering restores modem audio. A newly stored SMS or newly discovered unread server message plays the notification sound. Mute and Do not disturb silence both sounds. An interrupted music track restarts from the beginning after the alert.
 
 Press Alt, then Enter, to lock or unlock input, including while Sym is latched. Press Alt, then Sym, for the editor character picker.
+
+**Info** on the device home screen shows battery charge, free internal RAM, PSRAM and SD space, Wi-Fi and cellular reception, and device and network status. Readings update about every five seconds while Info is visible. Wi-Fi strength uses a relative scale from −100 to −50 dBm. Cellular strength uses the modem's most recent CSQ reading (0–31).
+
+**Lock screen:** Edit `/lock.txt` at the SD root as UTF-8 plain text. The device reads it on each lock and keeps only the visible text until unlock. Text wraps at 30 characters and has 18 rows above the unlock hint. A missing, empty, or unreadable file shows “Keyboard locked”. Incoming calls can temporarily replace the custom text. Alt + Enter unlocks the keyboard.

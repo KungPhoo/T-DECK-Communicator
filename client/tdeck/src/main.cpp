@@ -1,6 +1,7 @@
 #include "board.hpp"
 #include "board/PinMap.h"
 #include "music.hpp"
+#include "lock_screen.hpp"
 #include "network.hpp"
 #include "http_message.hpp"
 #include "reader.hpp"
@@ -36,7 +37,8 @@ enum class View { Device,
                   Files,
                   Reader,
                   Sms,
-                  Modes };
+                  Modes,
+                  Info };
 enum class Job { Login,
                  Page,
                  Poll,
@@ -47,7 +49,8 @@ Job job;
 std::unique_ptr<Request> request;
 std::string token, userId, revision, ca, notice, filename, folder = "/",
                                                            outFile;
-std::vector<std::string> files;
+std::vector<std::string> files, infoRows;
+Text lockedText;
 size_t selected = 0, editTop = 0;
 bool dirty = true, kbdLocked = false, editing = false, secret = false,
      choosing = false, sdOK = false, configured = false;
@@ -162,6 +165,7 @@ void device() {
     act("sms", "SMS and calls");
     act("modes", "Modes");
     act("usb", "USB drive");
+    act("info", "Info");
     page.layout();
 }
 std::string label(std::string key) {
@@ -1122,6 +1126,65 @@ void powerOff() {
     applySettings();
     say("Power off failed; check USB");
 }
+int wifiPercent() {
+    if (WiFi.status() != WL_CONNECTED) {
+        return -1;
+    }
+    return std::clamp(2 * (int(WiFi.RSSI()) + 100), 0, 100);
+}
+
+std::string percent(int value) {
+    return value < 0 ? "unavailable" : std::to_string(value) + "%";
+}
+
+int freePercent(uint64_t available, uint64_t total) {
+    return total && available <= total ? int((available * 100 + total / 2) / total) : -1;
+}
+
+const char* modemStatus(ModemState state) {
+    switch (state) {
+    case ModemState::Off:          return "off";
+    case ModemState::PoweringOn:   return "starting";
+    case ModemState::Initializing: return "initializing";
+    case ModemState::Registering:  return "registering";
+    case ModemState::Ready:        return hw.modem.inRegisteredSleep() ? "registered, asleep" : "registered";
+    case ModemState::Dialing:      return "dialing";
+    case ModemState::RingingIn:    return "ringing";
+    case ModemState::InCall:       return "in call";
+    case ModemState::Error:        return "error";
+    }
+    return "unknown";
+}
+
+void refreshInfo() {
+    auto sdTotal = sdOK ? SD.totalBytes() : 0;
+    auto sdUsed  = sdTotal ? SD.usedBytes() : 0;
+    auto wifi    = wifiPercent();
+    std::vector<std::string> rows {
+        "Battery: " + percent(battery) + (charging ? " (charging)" : ""),
+        "Internal RAM free: " + percent(freePercent(ESP.getFreeHeap(), ESP.getHeapSize())),
+        "PSRAM free: " + percent(freePercent(ESP.getFreePsram(), ESP.getPsramSize())),
+        "SD free: " + percent(freePercent(sdTotal - sdUsed, sdTotal)),
+        "Wi-Fi: " + (wifi >= 0 ? percent(wifi) : std::string(WiFi.getMode() == WIFI_OFF ? "off" : "disconnected")),
+        "Cell signal: " + percent(hw.modem.signalPercent()),
+        std::string("Modem: ") + modemStatus(hw.modem.state()),
+        "CPU: " + std::to_string(getCpuFrequencyMhz()) + " MHz",
+        std::string("Mode: ") + (quiet() ? "Do not disturb" : radiosAllowed() ? "Normal"
+                                                                              : "Bedtime"),
+        "Polling: " + (mode != Mode::Normal ? std::string("paused") : pollInterval ? std::to_string(pollInterval / 1000) + " s"
+                                                                                   : "on home entry"),
+        std::string("Bluetooth: ") + (btOn ? "on" : "off"),
+        std::string("GPS: ") + (radiosAllowed() && enabled("gps") ? "on" : "off") + "   LoRa: " + (radiosAllowed() && enabled("lora") ? "on" : "off"),
+        std::string("Motion sensor: ") + (enabled("gyroscope") ? "on" : "off"),
+        std::string("Sound: ") + (enabled("mute") ? "muted" : "on"),
+        "Unread: " + std::to_string(unread)
+    };
+    if (rows != infoRows) {
+        infoRows = std::move(rows);
+        dirty    = true;
+    }
+}
+
 void activate(int id) {
     if (id < 0 || size_t(id) >= page.records.size()) {
         return;
@@ -1206,6 +1269,9 @@ void activate(int id) {
             usbDrive::nextBoot = usbDrive::bootTag;
             ESP.restart();
         });
+    } else if (target == "info") {
+        beginView(View::Info);
+        refreshInfo();
     } else if (target == "modes") {
         modesPage();
     } else if (target == "settings") {
@@ -1284,7 +1350,18 @@ void key(uint32_t c) {
         if (kbdLocked) {
             lightsActivated = flashing = false;
             updateLights(millis());
+            File file;
+            if (sdOK && SD.exists("/lock.txt")) {
+                file = SD.open("/lock.txt");
+            }
+            if (file && !file.isDirectory()) {
+                lockedText = readLockScreen([&]() { return file.read(); });
+            }
+            if (lockedText.empty()) {
+                lockedText = U"Keyboard locked";
+            }
         } else {
+            Text().swap(lockedText);
             hw.modem.wake();
             if (radiosPaused) {
                 if (!waitingForWifi) {
@@ -1654,13 +1731,23 @@ const char* barSymbol(int percent) {
 void draw() {
     dirty = false;
     hw.display.beginFrame();
-    char clockText[8] { };
-    if (!kbdLocked) {
-        time_t now = time(nullptr);
-        struct tm t { };
-        gmtime_r(&now, &t);
-        strftime(clockText, sizeof(clockText), "%H:%M  ", &t);
+    if (kbdLocked) {
+        if (callVisible()) {
+            drawDialog((incomingCall ? "Incoming call\n" : "Call connected\n") + caller, "Unlock for call controls");
+        } else {
+            for (size_t i = 0; i < lockedText.size(); ++i) {
+                hw.cell(i % width, i / width, lockedText[i]);
+            }
+        }
+        line(footer, "Alt + Enter to unlock", true);
+        hw.display.endFrame();
+        return;
     }
+    char clockText[8] { };
+    time_t now = time(nullptr);
+    struct tm t { };
+    gmtime_r(&now, &t);
+    strftime(clockText, sizeof(clockText), "%H:%M  ", &t);
 
     static Text statusText;
     char bar[80];
@@ -1669,12 +1756,12 @@ void draw() {
         sizeof(bar),
         u8" %s 📶%s 📱%s 🔋%s%s  %s%s%s%s%s%s %s",
         unread != 0 ? "🔔" : "",
-        barSymbol((WiFi.status() == WL_CONNECTED) ? std::clamp((abs(WiFi.RSSI()) + 100) / 10, 0, 5) * 20 : -1),
+        barSymbol(wifiPercent()),
         barSymbol((int)hw.modem.signalBars() /*0..5*/ * 20),
         barSymbol(battery),
         charging ? u8"🔌" : " ",
         clockText,
-        kbdLocked ? u8"🔒" : u8"🔓",
+        u8"🔓",
         keyboard.shift ? u8"⍙" : " ",
         keyboard.alt ? u8"⎇" : " ",
         keyboard.mic ? u8"🎙" : " ",
@@ -1721,6 +1808,12 @@ void draw() {
             start = end;
         }
         line(footer, "⎈↲ save | ⎈⇦ exit", true);
+    } else if (view == View::Info) {
+        line(2, "Info", true);
+        for (size_t i = 0; i < infoRows.size() && 3 + i < footer; ++i) {
+            line(3 + i, infoRows[i]);
+        }
+        line(footer, "Q 🏠", true);
     } else if (view == View::Files) {
         line(2, folder, true);
         line(3, "↲ open  N new  E edit  ⇦ del");
@@ -1743,7 +1836,6 @@ void draw() {
              request && !request->detached && (job == Job::Page || job == Job::Login)
                  ? (request->cellular ? "Connecting over cellular..."
                                       : "Connecting over Wi-Fi...")
-             : view == View::Reader && kbdLocked ? scrollFooterText()
              : view == View::Reader
                  ? (reader.next || !reader.history.empty() ? "Del Files | SPC ⏷ ⍙SPC ⏶ | Q 🏠"
                                                            : "Del Files | Q 🏠")
@@ -2067,6 +2159,9 @@ void loop() {
         if (hw.bus.readRegister16(board::i2c::kFuelGauge, 0x2c, level) && level <= 100 && battery != level) {
             battery = level;
             dirty   = true;
+        }
+        if (view == View::Info && !kbdLocked) {
+            refreshInfo();
         }
         bool online = networkReady();
         if (mode == Mode::Normal && autoOpen && online && !request && configured && !get("username").empty() && time(nullptr) > 1672531200 && view == View::Device && !lastInput && !kbdLocked && modal.empty()) {

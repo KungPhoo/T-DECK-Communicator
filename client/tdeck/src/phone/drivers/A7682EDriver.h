@@ -176,6 +176,9 @@ public:
   VoiceStatus voiceStatus() const override;
   // 0 … 5; 0 while not registered.
   int signalBars() const override;
+  int signalPercent() const {
+      return registered_ && rssi_ >= 0 && rssi_ <= 31 ? (rssi_ * 100 + 15) / 31 : -1;
+  }
   // The short network name; empty while not registered.
   std::string operatorName() const override { return operator_; }
   // The network time of AT+CCLK; false until the modem has one.
