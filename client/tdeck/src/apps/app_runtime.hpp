@@ -1,0 +1,68 @@
+#pragma once
+#include "../terminal.hpp"
+#include "../storage.hpp"
+#include <functional>
+
+class Preferences;
+struct Hardware;
+
+namespace client {
+using namespace term;
+
+enum class View { Device,
+                  Web,
+                  Settings,
+                  Files,
+                  Reader,
+                  Sms,
+                  Modes,
+                  Info };
+enum class Job { Login,
+                 Page,
+                 Poll,
+                 Sync,
+                 Forward };
+enum class Mode : uint8_t { Normal,
+                            Bedtime,
+                            Quiet };
+
+extern View view;
+extern Mode mode;
+extern Page page;
+extern Editor editor;
+extern Keyboard keyboard;
+extern Hardware hw;
+extern Preferences prefs;
+extern disk::Ini settings, translations, documentSettings, documentTranslations;
+extern std::string settingsPath, editTitle, notice, modal, negotiatedSmsRoom, token, ca, outFile;
+extern bool dirty, editing, secret, sdOK, autoOpen, kbdLocked, haveSms;
+extern bool incomingCall, activeCall, callMinimized, charging, btOn;
+extern bool resumePlaylist, notificationPending;
+extern int battery, unread, editId;
+extern uint32_t pollInterval;
+extern std::vector<std::string> playlist;
+extern size_t track;
+bool networkBusy();
+bool networkReady();
+bool startRequest(Job kind, Fields fields);
+void clearSession();
+void applySettings();
+bool quiet();
+bool radiosAllowed();
+bool enabled(const char* key);
+std::string get(const std::string& name);
+void beginView(View v);
+void add(char op, std::initializer_list<std::string> args);
+void act(std::string id, std::string label);
+void field(char op, std::string label, std::string name, std::string value);
+void say(std::string message);
+void dialog(std::string title, std::function<void()> confirm, std::function<void()> cancel = { });
+void startEdit(int id, std::string title, std::string value, bool multi, bool hide = false);
+void line(int y, const std::string& text, bool inverse = false);
+const std::string& scrollFooterText();
+void draw();
+int wifiPercent();
+void flashMessage();
+void play();
+void stopMusic();
+} // namespace client

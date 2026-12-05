@@ -1,0 +1,34 @@
+#pragma once
+#include <string>
+#include <cstdint>
+
+namespace client {
+void device();
+void openDeviceApp(const std::string& target);
+void webHome();
+void webAction(const std::string& target, const std::string& title);
+void settingsPage();
+void saveSettings();
+void smsPage(std::string number = { });
+void phoneAction(const std::string& target, const std::string& title);
+void inbox();
+void queues();
+void modesPage();
+void modeAction(const std::string& target);
+void openDocuments();
+void filesPage();
+void filesKey(uint32_t key);
+void filesTouch(int row);
+void drawFiles();
+void selectFile(const std::string& path);
+void commitFileEdit();
+void openReader(const std::string& path);
+void readerKey(uint32_t key);
+void drawReader();
+std::string readerFooter();
+void refreshInfo();
+void drawInfo();
+void openUsbDrive();
+bool beginUsbMode();
+bool serviceUsbMode();
+} // namespace client

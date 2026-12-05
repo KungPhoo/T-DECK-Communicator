@@ -1,0 +1,70 @@
+#include "apps.hpp"
+#include "app_runtime.hpp"
+#include "../board.hpp"
+#include <WiFi.h>
+
+namespace client {
+
+static std::vector<std::string> infoRows;
+
+static std::string percent(int value) {
+    return value < 0 ? "unavailable" : std::to_string(value) + "%";
+}
+
+static int freePercent(uint64_t available, uint64_t total) {
+    return total && available <= total ? int((available * 100 + total / 2) / total) : -1;
+}
+
+static const char* modemStatus(ModemState state) {
+    switch (state) {
+    case ModemState::Off:          return "off";
+    case ModemState::PoweringOn:   return "starting";
+    case ModemState::Initializing: return "initializing";
+    case ModemState::Registering:  return "registering";
+    case ModemState::Ready:        return hw.modem.inRegisteredSleep() ? "registered, asleep" : "registered";
+    case ModemState::Dialing:      return "dialing";
+    case ModemState::RingingIn:    return "ringing";
+    case ModemState::InCall:       return "in call";
+    case ModemState::Error:        return "error";
+    }
+    return "unknown";
+}
+
+void refreshInfo() {
+    auto sdTotal = sdOK ? SD.totalBytes() : 0;
+    auto sdUsed  = sdTotal ? SD.usedBytes() : 0;
+    auto wifi    = wifiPercent();
+    std::vector<std::string> rows {
+        "Battery: " + percent(battery) + (charging ? " (charging)" : ""),
+        "Internal RAM free: " + percent(freePercent(ESP.getFreeHeap(), ESP.getHeapSize())),
+        "PSRAM free: " + percent(freePercent(ESP.getFreePsram(), ESP.getPsramSize())),
+        "SD free: " + percent(freePercent(sdTotal - sdUsed, sdTotal)),
+        "Wi-Fi: " + (wifi >= 0 ? percent(wifi) : std::string(WiFi.getMode() == WIFI_OFF ? "off" : "disconnected")),
+        "Cell signal: " + percent(hw.modem.signalPercent()),
+        std::string("Modem: ") + modemStatus(hw.modem.state()),
+        "CPU: " + std::to_string(getCpuFrequencyMhz()) + " MHz",
+        std::string("Mode: ") + (quiet() ? "Do not disturb" : radiosAllowed() ? "Normal"
+                                                                              : "Bedtime"),
+        "Polling: " + (mode != Mode::Normal ? std::string("paused") : pollInterval ? std::to_string(pollInterval / 1000) + " s"
+                                                                                   : "on home entry"),
+        std::string("Bluetooth: ") + (btOn ? "on" : "off"),
+        std::string("GPS: ") + (radiosAllowed() && enabled("gps") ? "on" : "off") + "   LoRa: " + (radiosAllowed() && enabled("lora") ? "on" : "off"),
+        std::string("Motion sensor: ") + (enabled("gyroscope") ? "on" : "off"),
+        std::string("Sound: ") + (enabled("mute") ? "muted" : "on"),
+        "Unread: " + std::to_string(unread)
+    };
+    if (rows != infoRows) {
+        infoRows = std::move(rows);
+        dirty    = true;
+    }
+}
+
+void drawInfo() {
+    line(2, "Info", true);
+    for (size_t i = 0; i < infoRows.size() && 3 + i < footer; ++i) {
+        line(3 + i, infoRows[i]);
+    }
+    line(footer, "Q 🏠", true);
+}
+
+} // namespace client
