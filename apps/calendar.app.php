@@ -9,7 +9,8 @@ function renderRoomHeader($ctx){
     $end=$first->modify('+1 month');
     $days=[];
     foreach(\query('SELECT event_at FROM messages WHERE room_id=? AND event_at>=? AND event_at<?',[$ctx['room_id'],$first->setTimezone($utc)->format('Y-m-d H:i:s'),$end->setTimezone($utc)->format('Y-m-d H:i:s')]) as $r)$days[(int)\local_time($r['event_at'],'j')]=true;
-    \group($month);
+
+    \p(\b('=='.$month.'=='));
     if($ctx['format']==='html'){
         $rows=[['Mo','Tu','We','Th','Fr','Sa','Su']];
         $cells=array_fill(0,(int)$first->format('N')-1,'    ');
@@ -21,10 +22,19 @@ function renderRoomHeader($ctx){
         }
         \table(array_merge($rows,array_chunk($cells,7)));
     }else{
-        render_native_month($first,$now,$days,\number('width',30,240));
+        render_native_month($first,$now,$days,
+        \number('width',30,240));
     }
-    \line_input('month','Show month (YYYY-MM)',$month,'app.month');\action('app.month','Show month');
-    \date_input('date','Reminder date',$now->format('Y-m-d'));\time_input('time','Local time');\line_input('title','Title');\text_input('body','Appointment details');\action('app.add','Create event');
+    \line_input('month','Month to show (YYYY-MM)',$month);
+    \action('app.month','Show');
+
+    \group("New Appointment");
+    \date_input('date','Reminder date',$now->format('Y-m-d'));\time_input('time','Local time');
+    \line_input('title','Title');
+    \text_input('body','Appointment details');
+    \action('app.add','Create event');
+
+    \group("Events");
 }
 function render_native_month($first,$now,array $days,int $width): void {
     $weekdays=['Mo','Tu','We','Th','Fr','Sa','Su'];

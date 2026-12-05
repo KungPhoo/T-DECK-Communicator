@@ -1,7 +1,12 @@
 #include "board.hpp"
+#include "board/PinMap.h"
 #include "music.hpp"
 #include "network.hpp"
+#include "http_message.hpp"
 #include "reader.hpp"
+#include "terminal.hpp"
+#include "usb_drive.hpp"
+#include "transport_choice.hpp"
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <BLEDevice.h>
@@ -9,8 +14,11 @@
 #include <WiFi.h>
 #include <cmath>
 #include <esp_heap_caps.h>
+#include <mbedtls/x509_crt.h>
 #include <time.h>
 using namespace term;
+
+
 namespace {
 Hardware hw;
 Preferences prefs;
@@ -20,1186 +28,1867 @@ Editor editor;
 Reader reader;
 Keyboard keyboard;
 disk::Ini settings, translations;
-enum class View { Device, Web, Settings, Files, Reader, Sms };
-enum class Job { Login, Page, Poll, Sync, Forward };
+enum class View { Device,
+                  Web,
+                  Settings,
+                  Files,
+                  Reader,
+                  Sms,
+                  Modes };
+enum class Job { Login,
+                 Page,
+                 Poll,
+                 Sync,
+                 Forward };
 View view = View::Device;
 Job job;
 std::unique_ptr<Request> request;
-std::string token, userId, revision, ca, notice, filename,
-    folder = "/documents", outFile;
+std::string token, userId, revision, ca, notice, filename, folder = "/",
+                                                           outFile;
 std::vector<std::string> files;
 size_t selected = 0, editTop = 0;
-bool dirty = true, locked = false, editing = false, secret = false,
+bool dirty = true, kbdLocked = false, editing = false, secret = false,
      choosing = false, sdOK = false, configured = false;
-bool receiptSupport = false, autoOpen = true;
+std::string negotiatedSmsRoom;
+bool autoOpen  = true;
 bool wasOnline = false, btOn = false, charging = false;
+enum class Mode : uint8_t { Normal,
+                            Bedtime,
+                            Quiet };
+Mode mode = Mode::Normal;
+bool radiosAllowed() { return mode != Mode::Bedtime; }
+bool quiet() { return mode == Mode::Quiet; }
+uint32_t lightDuration = 0, keyboardDuration = 0, flashAt = 0, pollInterval = 15000;
+uint8_t frontDuty = 80, keyboardDuty = 80;
+bool lightsActivated = false, notificationPending = false;
+enum class AudioUse { Playlist,
+                      Notification,
+                      Ringtone };
+AudioUse audioUse   = AudioUse::Playlist;
+bool resumePlaylist = false;
+bool flashing = false, restartModem = false;
+std::vector<uint64_t> unreadIds;
+bool enabled(const char* key);
+void flashMessage() {
+    flashAt  = millis();
+    flashing = true;
+    notificationPending = !quiet() && !enabled("mute");
+}
 int lastMinute = -1;
 int editId = -1, unread = 0, battery = -1;
 uint32_t lastInput = 0, lastPoll = 0, lastStats = 0, lastQueue = 0;
-std::string editTitle, modal, caller, settingsPath = "/device.ini";
+std::string editTitle, modal, caller, settingsPath             = "/device.ini";
 disk::Ini documentSettings, documentTranslations;
-bool incomingCall = false, activeCall = false;
+bool incomingCall = false, activeCall = false, callMinimized = false;
+bool callVisible() { return (incomingCall || activeCall) && !callMinimized; }
 std::function<void()> yes, no;
+size_t dialogOffset = 0, dialogNext = 0;
+const int dialogButtonRow = footer - 2;
 std::vector<std::string> playlist;
 size_t track = 0;
-std::string get(const std::string &name) {
-  for (auto &r : settings)
-    if (r.key.substr(0, r.key.find("__")) == name)
-      return r.value;
-  return {};
+std::string get(const std::string& name) {
+    for (auto& r : settings) {
+        if (r.key.substr(0, r.key.find("__")) == name) {
+            return r.value;
+        }
+    }
+    return { };
 }
-bool enabled(const char *key) { return get(key) == "1"; }
+bool enabled(const char* key) { return get(key) == "1"; }
+std::string httpDetails;
 void say(std::string s) {
-  notice = std::move(s);
-  dirty = true;
+    httpDetails.clear();
+    notice = std::move(s);
+    dirty  = true;
 }
 void dialog(std::string title, std::function<void()> confirm,
-            std::function<void()> cancel = {}) {
-  modal = std::move(title);
-  yes = std::move(confirm);
-  no = std::move(cancel);
-  dirty = true;
+            std::function<void()> cancel = { }) {
+    dialogOffset = dialogNext = 0;
+    modal                     = std::move(title);
+    yes                       = std::move(confirm);
+    no                        = std::move(cancel);
+    dirty                     = true;
 }
 void decide(bool accept) {
-  auto cb = accept ? std::move(yes) : std::move(no);
-  yes = {};
-  no = {};
-  modal.clear();
-  if (cb)
-    cb();
-  dirty = true;
+    notice.clear();
+    auto cb = accept ? std::move(yes) : std::move(no);
+    yes     = { };
+    no      = { };
+    modal.clear();
+    if (cb) {
+        cb();
+    }
+    dirty = true;
 }
 void beginView(View v) {
-  view = v;
-  page = Page{};
-  editing = choosing = false;
-  modal.clear();
-  yes = {};
-  no = {};
-  notice.clear();
-  dirty = true;
+    hw.display.onViewChange(enabled("view_refresh_only"));
+    view    = v;
+    page    = Page { };
+    editing = choosing = false;
+    modal.clear();
+    yes = { };
+    no  = { };
+    notice.clear();
+    dirty = true;
+    keyboard.untoggleAllKeys();
 }
 void add(char op, std::initializer_list<std::string> args) {
-  page.records.push_back({op, args});
-  if (op != 'g' && op != 'h')
-    page.records.push_back({'n', {}});
+    page.records.push_back({ op, args });
+    if (op != 'g' && op != 'h') {
+        page.records.push_back({ 'n', { } });
+    }
 }
-void act(std::string id, std::string label) { add('a', {id, label}); }
+void act(std::string id, std::string label) { add('a', { id, label }); }
 void field(char op, std::string label, std::string name, std::string value) {
-  add(op, {label, name, value});
-  if (op != 'b' || value == "1")
-    page.values[name] = value;
+    add(op, { label, name, value });
+    if (op != 'b' || value == "1") {
+        page.values[name] = value;
+    }
 }
 void device() {
-  beginView(View::Device);
-  add('g', {"Communicator"});
-  act("web", "Open server");
-  act("settings", "Device settings");
-  act("files", "Documents");
-  act("sms", "SMS and calls");
-  page.layout();
+    beginView(View::Device);
+    add('g', { "Communicator" });
+    act("web", "Open server");
+    act("settings", "Device settings");
+    act("files", "Documents");
+    act("sms", "SMS and calls");
+    act("modes", "Modes");
+    act("usb", "USB drive");
+    page.layout();
 }
 std::string label(std::string key) {
-  const auto &names =
-      settingsPath == "/device.ini" ? translations : documentTranslations;
-  key = key.substr(0, key.find("__"));
-  for (auto &r : names)
-    if (r.group == get("language") && r.key == key) {
-      key = r.value;
-      break;
+    const auto& names = settingsPath == "/device.ini" ? translations : documentTranslations;
+    key               = key.substr(0, key.find("__"));
+    for (auto& r : names) {
+        if (r.group == get("language") && r.key == key) {
+            key = r.value;
+            break;
+        }
     }
-  bool upper = true;
-  for (char &c : key) {
-    if (c == '_') {
-      c = ' ';
-      upper = true;
-    } else if (upper) {
-      c = toupper((unsigned char)c);
-      upper = false;
+    bool upper = true;
+    for (char& c : key) {
+        if (c == '_') {
+            c     = ' ';
+            upper = true;
+        } else if (upper) {
+            c     = toupper((unsigned char)c);
+            upper = false;
+        }
     }
-  }
-  return key;
+    return key;
 }
 void settingsPage() {
-  beginView(View::Settings);
-  std::string group;
-  for (auto &r :
-       (settingsPath == "/device.ini" ? settings : documentSettings)) {
-    if (group != r.group) {
-      group = r.group;
-      add('g', {label(group)});
+    beginView(View::Settings);
+    std::string group;
+    for (auto& r :
+         (settingsPath == "/device.ini" ? settings : documentSettings)) {
+        if (group != r.group) {
+            group = r.group;
+            add('g', { label(group) });
+        }
+        auto pos         = r.key.find("__");
+        std::string type = pos == r.key.npos ? "" : r.key.substr(pos + 2);
+        char op          = type == "bool" ? 'b'
+                         : type == "time" ? 't'
+                         : type == "date" ? 'd'
+                                          : 'i';
+        field(op, label(r.key), r.group + "/" + r.key, r.value);
     }
-    auto pos = r.key.find("__");
-    std::string type = pos == r.key.npos ? "" : r.key.substr(pos + 2);
-    char op = type == "bool"   ? 'b'
-              : type == "time" ? 't'
-              : type == "date" ? 'd'
-                               : 'i';
-    field(op, label(r.key), r.group + "/" + r.key, r.value);
-  }
-  act("save", "Save settings");
-  page.layout();
+    act("save", "Save settings");
+    page.layout();
 }
-void smsPage(std::string number = {}) {
-  beginView(View::Sms);
-  add('g', {"Phone"});
-  field('i', "Number", "number", number);
-  field('I', "Message", "body", "");
-  act("sendSms", "Send SMS");
-  act("dial", "Call");
-  page.layout();
+void smsPage(std::string number = { }) {
+    beginView(View::Sms);
+    add('g', { "Phone" });
+    field('i', "Number", "number", number);
+    field('I', "Message", "body", "");
+    act("sendSms", "Send SMS");
+    act("dial", "Call");
+    page.layout();
+}
+void modesPage() {
+    beginView(View::Modes);
+    add('g', { "Modes" });
+    const char* names[] = { "Normal", "Bedtime", "Do not disturb" };
+    for (int i = 0; i < 3; ++i) {
+        act("mode" + std::to_string(i),
+            std::string(int(mode) == i ? " ▶" : "  ") + names[i]);
+    }
+    act("poweroff", "  Power off");
+    page.layout();
 }
 void stopMusic();
+unsigned settingNumber(const char* name, unsigned fallback, unsigned minimum, unsigned maximum) {
+    auto value  = get(name);
+    char* end   = nullptr;
+    long parsed = strtol(value.c_str(), &end, 10);
+    if (value.empty() || *end || parsed < long(minimum) || parsed > long(maximum)) {
+        return fallback;
+    }
+    return unsigned(parsed);
+}
 void applySettings() {
-  if (enabled("mute"))
-    stopMusic();
-  keyboard.german = get("language") == "de";
-  if (enabled("wifi")) {
-    WiFi.persistent(false);
-    WiFi.mode(WIFI_STA);
-    WiFi.setAutoReconnect(true);
-    if (!get("ssid").empty())
-      WiFi.begin(get("ssid").c_str(), get("wifi_password").c_str());
-  } else
-    WiFi.mode(WIFI_OFF);
-  if (enabled("cellular"))
-    hw.modem.begin();
-  else
-    hw.modem.shutdown();
-  hw.io.set(board::leg::kRadioPower, enabled("lora"));
-  hw.io.set(board::leg::kGnssPower, enabled("gps"));
-  hw.io.set(board::leg::kMotionRail, enabled("gyroscope"));
-  if (btOn != enabled("bluetooth")) {
-    btOn = enabled("bluetooth");
-    if (btOn)
-      BLEDevice::init("Communicator");
-    else
-      BLEDevice::deinit(false);
-  }
-  hw.modem.setMicrophone(enabled("microphone"));
-  hw.modem.setCallVolume(enabled("mute") ? 0 : 4);
+    lightDuration    = settingNumber("backlight_seconds", 15, 0, 600) * 1000;
+    keyboardDuration = settingNumber("keyboard_seconds", 10, 0, 600) * 1000;
+    frontDuty        = (settingNumber("frontlight_percent", 31, 0, 100) * 255 + 50) / 100;
+    keyboardDuty     = (settingNumber("keyboard_percent", 31, 0, 100) * 255 + 50) / 100;
+    pollInterval     = settingNumber("poll_seconds", 15, 1, 86400) * 1000;
+    hw.modem.setApn(get("apn"));
+    if (enabled("mute") || (quiet() && audioUse != AudioUse::Playlist)) {
+        notificationPending = resumePlaylist = false;
+        stopMusic();
+    }
+    keyboard.german = get("language") == "de";
+    if ((radiosAllowed() && enabled("wifi"))) {
+        WiFi.persistent(false);
+        WiFi.mode(WIFI_STA);
+        WiFi.setAutoReconnect(true);
+        if (!get("ssid").empty()) {
+            WiFi.begin(get("ssid").c_str(), get("wifi_password").c_str());
+        }
+    } else {
+        WiFi.mode(WIFI_OFF);
+    }
+    if (radiosAllowed() && enabled("cellular")) {
+        restartModem = hw.modem.shuttingDown();
+        hw.modem.begin();
+    } else {
+        restartModem = false;
+        hw.modem.shutdown();
+    }
+    hw.io.set(board::leg::kRadioPower, (radiosAllowed() && enabled("lora")));
+    hw.io.set(board::leg::kGnssPower, (radiosAllowed() && enabled("gps")));
+    hw.io.set(board::leg::kMotionRail, enabled("gyroscope"));
+    if (btOn != (radiosAllowed() && enabled("bluetooth"))) {
+        btOn = (radiosAllowed() && enabled("bluetooth"));
+        if (btOn) {
+            BLEDevice::init("Communicator");
+        } else {
+            BLEDevice::deinit(false);
+        }
+    }
+    hw.transport.muteCalls(quiet() || enabled("mute"));
+    hw.modem.setMicrophone(enabled("microphone"));
+    hw.modem.setCallVolume((quiet() || enabled("mute")) ? 0 : 4);
 }
 void filesPage();
 void saveSettings() {
-  if (request) {
-    say("Network request in progress");
-    return;
-  }
-  auto updated = settingsPath == "/device.ini" ? settings : documentSettings;
-  for (auto &r : updated) {
+    if (request) {
+        say("Network request in progress");
+        return;
+    }
+    auto updated = settingsPath == "/device.ini" ? settings : documentSettings;
+    for (auto& r : updated) {
 
-    std::string v = page.values[r.group + "/" + r.key];
-    if (r.key.find("__bool") != v.npos)
-      v = v.empty() ? "0" : "1";
-    if (v.find_first_of("\r\n") != v.npos) {
-      say("Values must fit one line");
-      return;
+        std::string v = page.values[r.group + "/" + r.key];
+        if (r.key.find("__bool") != v.npos) {
+            v = v.empty() ? "0" : "1";
+        }
+        if (v.find_first_of("\r\n") != v.npos) {
+            say("Values must fit one line");
+            return;
+        }
+        auto at = r.key.find("__int_");
+        if (at != r.key.npos) {
+            long lo, hi;
+            char* end;
+            long n = strtol(v.c_str(), &end, 10);
+            if (sscanf(r.key.substr(at + 6).c_str(), "%ld_%ld", &lo, &hi) != 2 || v.empty() || *end || n < lo || n > hi) {
+                say("Out of range: " + label(r.key));
+                return;
+            }
+        }
+        if (settingsPath == "/device.ini" && r.key == "endpoint" && endpointURL(v).empty()) {
+            say("Enter an HTTPS server URL");
+            return;
+        }
+        auto suffix      = r.key.find("__");
+        std::string type = suffix == r.key.npos ? "" : r.key.substr(suffix + 2);
+        if (type == "int" || type == "number" || type.rfind("number_", 0) == 0) {
+            char* end    = nullptr;
+            double value = strtod(v.c_str(), &end), lo, hi;
+            if (v.empty() || *end || !std::isfinite(value) || (type == "int" && v.find_first_of(".eE") != v.npos) || (sscanf(type.c_str(), "number_%lf_%lf", &lo, &hi) == 2 && (value < lo || value > hi))) {
+                say("Invalid number: " + label(r.key));
+                return;
+            }
+        }
+        if (type == "date" && !v.empty()) {
+            int year, month, day;
+            char tail;
+            bool valid       = sscanf(v.c_str(), "%4d-%2d-%2d%c", &year, &month, &day, &tail) == 3 && v.size() == 10 && v[4] == '-' && v[7] == '-' && month >= 1 && month <= 12 && day >= 1;
+            const int days[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+            if (valid) {
+                int extra = month == 2 && year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+                valid     = day <= days[month - 1] + extra;
+            }
+            if (!valid) {
+                say("Use YYYY-MM-DD");
+                return;
+            }
+        }
+        if (type == "time" && !v.empty()) {
+            int h, m;
+            char tail;
+            if (v.size() != 5 || v[2] != ':' || sscanf(v.c_str(), "%2d:%2d%c", &h, &m, &tail) != 2 || h < 0 || h > 23 || m < 0 || m > 59) {
+                say("Use HH:MM");
+                return;
+            }
+        }
+        r.value = v;
     }
-    auto at = r.key.find("__int_");
-    if (at != r.key.npos) {
-      long lo, hi;
-      char *end;
-      long n = strtol(v.c_str(), &end, 10);
-      if (sscanf(r.key.substr(at + 6).c_str(), "%ld_%ld", &lo, &hi) != 2 ||
-          v.empty() || *end || n < lo || n > hi) {
-        say("Out of range: " + label(r.key));
+    if (!disk::save(settingsPath, disk::serialize(updated))) {
+        say("Settings write failed");
         return;
-      }
     }
-    if (settingsPath == "/device.ini" && r.key == "endpoint" &&
-        !endpointOK(v)) {
-      say("Enter an HTTPS index.php URL");
-      return;
-    }
-    auto suffix = r.key.find("__");
-    std::string type = suffix == r.key.npos ? "" : r.key.substr(suffix + 2);
-    if (type == "int" || type == "number" || type.rfind("number_", 0) == 0) {
-      char *end = nullptr;
-      double value = strtod(v.c_str(), &end), lo, hi;
-      if (v.empty() || *end || !std::isfinite(value) ||
-          (type == "int" && v.find_first_of(".eE") != v.npos) ||
-          (sscanf(type.c_str(), "number_%lf_%lf", &lo, &hi) == 2 &&
-           (value < lo || value > hi))) {
-        say("Invalid number: " + label(r.key));
+    if (settingsPath != "/device.ini") {
+        filesPage();
+        say("");
         return;
-      }
     }
-    if (type == "date" && !v.empty()) {
-      int year, month, day;
-      char tail;
-      bool valid =
-          sscanf(v.c_str(), "%4d-%2d-%2d%c", &year, &month, &day, &tail) == 3 &&
-          v.size() == 10 && v[4] == '-' && v[7] == '-' && month >= 1 &&
-          month <= 12 && day >= 1;
-      const int days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-      if (valid) {
-        int extra =
-            month == 2 && year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-        valid = day <= days[month - 1] + extra;
-      }
-      if (!valid) {
-        say("Use YYYY-MM-DD");
-        return;
-      }
+    std::string identity = get("endpoint") + "\n" + get("username");
+    settings             = std::move(updated);
+    if (identity != get("endpoint") + "\n" + get("username")) {
+        prefs.remove("token");
+        token.clear();
+        unreadIds.clear();
+        negotiatedSmsRoom.clear();
+        userId.clear();
+        revision.clear();
     }
-    if (type == "time" && !v.empty()) {
-      int h, m;
-      char tail;
-      if (v.size() != 5 || v[2] != ':' ||
-          sscanf(v.c_str(), "%2d:%2d%c", &h, &m, &tail) != 2 || h < 0 ||
-          h > 23 || m < 0 || m > 59) {
-        say("Use HH:MM");
-        return;
-      }
-    }
-    r.value = v;
-  }
-  if (!disk::save(settingsPath, disk::serialize(updated))) {
-    say("Settings write failed");
-    return;
-  }
-  if (settingsPath != "/device.ini") {
-    filesPage();
-    say("Settings saved");
-    return;
-  }
-  std::string identity = get("endpoint") + "\n" + get("username");
-  settings = std::move(updated);
-  if (identity != get("endpoint") + "\n" + get("username")) {
-    prefs.remove("token");
-    token.clear();
-    receiptSupport = false;
-    userId.clear();
-    revision.clear();
-  }
-  applySettings();
-  device();
-  say("Settings saved");
+    ca.clear();
+    applySettings();
+    device();
+    say("");
 }
+std::string childPath(const std::string& name) {
+    return folder == "/" ? folder + name : folder + "/" + name;
+}
+constexpr size_t fileRows = height - 2;
+size_t fileTop() { return selected / fileRows * fileRows; }
 void filesPage() {
-  beginView(View::Files);
-  files.clear();
-  File dir = SD.open(folder.c_str());
-  for (File f = dir.openNextFile(); f && files.size() < 512;
-       f = dir.openNextFile()) {
-    std::string n = f.name();
-    if (disk::basenameOK(n))
-      files.push_back(n + (f.isDirectory() ? "/" : ""));
-  }
-  std::sort(files.begin(), files.end());
-  if (selected >= files.size())
-    selected = 0;
-  add('g', {"Documents"});
-  add('T', {folder});
-  add('T', {"Space select | Enter open | N new | E edit | DEL delete"});
-  for (size_t i = 0; i < files.size(); ++i)
-    act("file" + std::to_string(i), (i == selected ? "> " : "  ") + files[i]);
-  page.layout();
-  if (!files.empty())
-    page.offset = std::max(0, page.controls[selected].row - height + 1);
+    beginView(View::Files);
+    files.clear();
+    File dir = SD.open(folder.c_str());
+    if (!dir || !dir.isDirectory()) {
+        say("Cannot open folder on SD");
+        return;
+    }
+    for (File f = dir.openNextFile(); f && files.size() < 512;
+         f      = dir.openNextFile()) {
+        std::string n = f.name();
+        if (disk::basenameOK(n)) {
+            files.push_back(n + (f.isDirectory() ? "/" : ""));
+        }
+    }
+    std::sort(files.begin(), files.end());
+    if (selected >= files.size()) {
+        selected = 0;
+    }
 }
-bool audioFile(const std::string &s) {
-  auto p = s.rfind('.');
-  if (p == s.npos)
-    return false;
-  auto e = s.substr(p);
-  for (auto &c : e)
-    c = tolower(c);
-  return e == ".mp3" || e == ".wav";
+bool audioFile(const std::string& s) {
+    auto p = s.rfind('.');
+    if (p == s.npos) {
+        return false;
+    }
+    auto e = s.substr(p);
+    for (auto& c : e) {
+        c = tolower(c);
+    }
+    return e == ".mp3" || e == ".wav";
 }
 void stopMusic() {
-  if (music.decoder) {
-    music.stop();
-    hw.io.set(board::leg::kAmplifier, false);
-  }
+    if (music.decoder) {
+        music.stop();
+        hw.io.set(board::leg::kAmplifier, false);
+    }
 }
 void play() {
-  if (track >= playlist.size()) {
+    resumePlaylist = false;
+    audioUse       = AudioUse::Playlist;
+    if (track >= playlist.size()) {
+        stopMusic();
+        say("");
+        return;
+    }
+    std::string p = playlist[track];
+    auto ext      = p.substr(p.rfind('.'));
+    for (char& c : ext) {
+        c = tolower(c);
+    }
+    if (activeCall || incomingCall || enabled("mute") || !music.start(p, ext == ".mp3")) {
+        stopMusic();
+        say("Audio unavailable");
+        return;
+    }
+    hw.io.set(board::leg::kAudioSelect, false);
+    hw.io.set(board::leg::kAmplifier, true);
+    say("Playing " + p);
+}
+bool startAlert(AudioUse use) {
+    if (quiet() || enabled("mute") || activeCall) {
+        return false;
+    }
+    const char* path = use == AudioUse::Ringtone ? "/ringtone.wav" : "/notification.wav";
+    if (!disk::exists(path)) {
+        return false;
+    }
+    if (music.decoder && audioUse == AudioUse::Playlist) {
+        resumePlaylist = true;
+    }
     stopMusic();
-    say("Playback finished");
-    return;
-  }
-  std::string p = playlist[track];
-  auto ext = p.substr(p.rfind('.'));
-  for (char &c : ext)
-    c = tolower(c);
-  if (activeCall || incomingCall || enabled("mute") ||
-      !music.start(p, ext == ".mp3")) {
-    stopMusic();
-    say("Audio unavailable");
-    return;
-  }
-  hw.io.set(board::leg::kAudioSelect, false);
-  hw.io.set(board::leg::kAmplifier, true);
-  say("Playing " + p);
+    if (!music.start(path, false)) {
+        return false;
+    }
+    audioUse = use;
+    hw.io.set(board::leg::kAudioSelect, false);
+    hw.io.set(board::leg::kAmplifier, true);
+    return true;
+}
+void stopRing() {
+    if (audioUse == AudioUse::Ringtone) {
+        stopMusic();
+        audioUse = AudioUse::Playlist;
+        hw.transport.restoreCallAudio();
+    }
 }
 void startEdit(int id, std::string title, std::string value, bool multi,
                bool hide = false) {
-  Editor next;
-  if (!decode(value, next.text)) {
-    say("Invalid UTF-8");
-    return;
-  }
-  if (next.text.size() > 1048576) {
-    say("Editor limit exceeded");
-    return;
-  }
-  next.multi = multi;
-  editor = std::move(next);
-  editId = id;
-  editTitle = title;
-  secret = hide;
-  editing = true;
-  dirty = true;
+    Editor next;
+    if (!decode(value, next.text)) {
+        say("Invalid UTF-8");
+        return;
+    }
+    if (next.text.size() > 1048576) {
+        say("Editor limit exceeded");
+        return;
+    }
+    next.multi = multi;
+    editor     = std::move(next);
+    editId     = id;
+    editTitle  = title;
+    secret     = hide && !enabled("show_passwords");
+    editing    = true;
+    notice.clear();
+    dirty = true;
 }
 void openFile(bool edit) {
-  if (files.empty())
-    return;
-  auto name = files[selected];
-  std::string path = folder + "/" + name;
-  if (name.back() == '/') {
-    if (edit)
-      return;
-    folder = path.substr(0, path.size() - 1);
-    selected = 0;
-    filesPage();
-    return;
-  }
-  if (!edit && name.size() > 4 && name.substr(name.size() - 4) == ".ini") {
-    std::string contents;
-    if (!disk::read(path, contents, 16384)) {
-      say("INI file too large or unreadable");
-      return;
+    if (files.empty()) {
+        return;
     }
-    documentSettings = disk::parse(contents);
-    documentTranslations.clear();
-    if (disk::read(path + ".tra", contents, 16384))
-      documentTranslations = disk::parse(contents);
-    settingsPath = path;
-    settingsPage();
-    return;
-  }
-  if (audioFile(name) && !edit) {
-    playlist.clear();
-    for (size_t i = selected; i < files.size(); ++i)
-      if (audioFile(files[i]))
-        playlist.push_back(folder + "/" + files[i]);
-    track = 0;
-    play();
-    return;
-  }
-  if (edit) {
-    Editor next;
-    bool trimmed = false;
-    if (!disk::readText(path, next.text, trimmed)) {
-      say("Cannot open UTF-8 editor");
-      return;
+    auto name        = files[selected];
+    std::string path = childPath(name);
+    if (name.back() == '/') {
+        if (edit) {
+            return;
+        }
+        folder   = path.substr(0, path.size() - 1);
+        selected = 0;
+        filesPage();
+        return;
     }
-    next.multi = true;
-    editor = std::move(next);
-    filename = path;
-    editId = -2;
-    editTitle = name;
-    editing = true;
-    secret = false;
-    dirty = true;
-    if (trimmed)
-      say("Trimmed to 1M characters");
-    return;
-  }
-  if (!reader.open(path)) {
-    say("Cannot read UTF-8 text or save position");
-    return;
-  }
-  beginView(View::Reader);
+    if (!edit && name.size() > 4 && name.substr(name.size() - 4) == ".ini") {
+        std::string contents;
+        if (!disk::read(path, contents, 16384)) {
+            say("INI file too large or unreadable");
+            return;
+        }
+        documentSettings = disk::parse(contents);
+        documentTranslations.clear();
+        if (disk::read(path + ".tra", contents, 16384)) {
+            documentTranslations = disk::parse(contents);
+        }
+        settingsPath = path;
+        settingsPage();
+        return;
+    }
+    if (audioFile(name) && !edit) {
+        playlist.clear();
+        for (size_t i = selected; i < files.size(); ++i) {
+            if (audioFile(files[i])) {
+                playlist.push_back(childPath(files[i]));
+            }
+        }
+        track = 0;
+        play();
+        return;
+    }
+    if (edit) {
+        Editor next;
+        bool trimmed = false;
+        if (!disk::readText(path, next.text, trimmed)) {
+            say("Cannot open UTF-8 editor");
+            return;
+        }
+        next.multi = true;
+        editor     = std::move(next);
+        filename   = path;
+        editId     = -2;
+        editTitle  = name;
+        editing    = true;
+        secret     = false;
+        dirty      = true;
+        if (trimmed) {
+            say("Trimmed to 1M characters");
+        }
+        return;
+    }
+    if (!reader.open(path)) {
+        say("Cannot read UTF-8 text or save position");
+        return;
+    }
+    beginView(View::Reader);
 }
 void commitEdit() {
-  if (editId == -2) {
-    if (!disk::saveText(filename, editor.text)) {
-      say("Save failed");
-      return;
+    if (editId == -2) {
+        if (!disk::saveText(filename, editor.text)) {
+            say("Save failed");
+            return;
+        }
+        editor = Editor { };
+        filesPage();
+        return;
     }
-    editor = Editor{};
-    filesPage();
-    return;
-  }
-  if (view == View::Web && editor.text.size() > 32000) {
-    say("Server limit: 32000 characters");
-    return;
-  }
-  auto v = encode(editor.text);
-  if (editId == -1) {
-    if (!disk::basenameOK(v) || disk::exists(folder + "/" + v)) {
-      say("Use a new ASCII filename");
-      return;
+    if (view == View::Web && editor.text.size() > 32000) {
+        say("Server limit: 32000 characters");
+        return;
     }
-    if (!disk::save(folder + "/" + v, "")) {
-      say("Create failed");
-      return;
-    }
-    filesPage();
+    auto v = encode(editor.text);
+    if (editId == -1) {
+        if (!disk::basenameOK(v) || disk::exists(childPath(v))) {
+            say("Use a new ASCII filename");
+            return;
+        }
+        if (!disk::save(childPath(v), "")) {
+            say("Create failed");
+            return;
+        }
+        filesPage();
 
-  } else {
-    auto &r = page.records[editId];
-    page.values[r.args[1]] = v;
-    page.layout();
-    editing = false;
-  }
-  editor = Editor{};
-  dirty = true;
+    } else {
+        auto& r = page.records[editId];
+        notice.clear();
+        page.values[r.args[1]] = v;
+        page.layout();
+        editing = false;
+        keyboard.untoggleAllKeys();
+    }
+    editor = Editor { };
+    dirty  = true;
+}
+bool dataReady() {
+    return (radiosAllowed() && enabled("cellular")) && hw.modem.packetAvailable();
+}
+uint32_t wifiRetryAt = 0;
+bool wifiCooling     = false;
+bool networkReady() {
+    if (!radiosAllowed()) {
+        return false;
+    }
+    return selectTransport(WiFi.status() == WL_CONNECTED, dataReady(), false) != Transport::Offline;
+}
+constexpr uint32_t idleClockDelayMs = 30000;
+void setIdleClock(bool idle) {
+    constexpr uint32_t activeMHz = F_CPU / 1000000;
+    static uint32_t currentMHz   = getCpuFrequencyMhz();
+    static uint32_t retryAt      = 0;
+    static bool retryPending     = false;
+    const uint32_t targetMHz     = idle ? 80 : activeMHz;
+    if (currentMHz == targetMHz || (retryPending && int32_t(millis() - retryAt) < 0)) {
+        return;
+    }
+    if (setCpuFrequencyMhz(targetMHz)) {
+        currentMHz   = targetMHz;
+        retryPending = false;
+    } else {
+        retryPending = true;
+        retryAt      = millis() + 5000;
+        Serial.printf("CPU clock change to %u MHz failed\n", unsigned(targetMHz));
+    }
+}
+void dispatchRequest() {
+    if (!request || request->started || request->done.load()) {
+        return;
+    }
+    if (request->cellular && !hw.modem.canLendSerial()) {
+        if (!dataReady() || millis() - request->queuedAt > 15000) {
+            request->reply.error = "Cellular data unavailable or modem busy";
+            request->done.store(true);
+        }
+        return;
+    }
+    setIdleClock(false);
+    request->started = true;
+    if (xTaskCreate(postTask, "communicator-http", 20480, request.get(), 1,
+                    nullptr)
+        != pdPASS) {
+        request->reply.error = "Insufficient network memory";
+        request->done.store(true);
+    }
 }
 bool startRequest(Job kind, Fields fields) {
-  if (request) {
-    if (kind != Job::Poll)
-      say("Network request in progress");
-    return false;
-  }
-  if (WiFi.status() != WL_CONNECTED) {
-    say("Wi-Fi offline");
-    return false;
-  }
-  if (!endpointOK(get("endpoint")) || ca.empty()) {
-    say("Check endpoint and /ca.pem");
-    return false;
-  }
-  auto r = std::make_unique<Request>();
-  r->url = get("endpoint");
-  r->cert = ca;
-  if (kind == Job::Poll) {
-    r->url = r->url.substr(0, r->url.rfind('/') + 1) + "poll.php";
-  } else {
-    fields["native_layout"] = "grid1";
-    fields["format"] = "native";
-    fields["width"] = "30";
-    fields["height"] = "40";
-    fields.erase("bearer");
-    if (kind != Job::Login) {
-      r->token = token;
-      fields["bearer"] = token;
+    if (request) {
+        if (kind != Job::Poll) {
+            say("Network request in progress");
+        }
+        return false;
     }
-  }
-  r->fields = std::move(fields);
-  job = kind;
-  request = std::move(r);
-  if (xTaskCreate(postTask, "communicator-http", 12288, request.get(), 1,
-                  nullptr) != pdPASS) {
-    request.reset();
-    say("Insufficient network memory");
-    return false;
-  }
-  dirty = true;
-  return true;
+    if (!radiosAllowed()) {
+        say("Bedtime: networks off");
+        return false;
+    }
+    if (!networkReady()) {
+        say("Waiting for Wi-Fi or cellular");
+        return false;
+    }
+    auto url = endpointURL(get("endpoint"));
+    if (url.empty()) {
+        say("Invalid HTTPS endpoint");
+        return false;
+    }
+    if (ca.empty()) {
+        if (!disk::exists("/ca.pem")) {
+            say("Missing /ca.pem on SD");
+            return false;
+        }
+        std::string pem;
+        if (!disk::read("/ca.pem", pem, 65536)) {
+            say("CA unreadable or over 64 KiB");
+            return false;
+        }
+        if (pem.compare(0, 3, "\xef\xbb\xbf") == 0) {
+            pem.erase(0, 3);
+        }
+        mbedtls_x509_crt chain;
+        mbedtls_x509_crt_init(&chain);
+        bool valid = pem.find("-----BEGIN CERTIFICATE-----") != pem.npos && mbedtls_x509_crt_parse(&chain, reinterpret_cast<const unsigned char*>(pem.c_str()), pem.size() + 1) == 0;
+        mbedtls_x509_crt_free(&chain);
+        if (valid) {
+            ca = std::move(pem);
+        } else {
+            say("Invalid PEM in /ca.pem");
+            return false;
+        }
+    }
+    if (time(nullptr) < 1672531200) {
+        say("Waiting for network time");
+        return false;
+    }
+    auto r = std::make_unique<Request>();
+    if (wifiCooling && int32_t(millis() - wifiRetryAt) >= 0) {
+        wifiCooling = false;
+    }
+    r->cellular = selectTransport(WiFi.status() == WL_CONNECTED, dataReady(),
+                                  wifiCooling)
+               == Transport::Cellular;
+    r->queuedAt = millis();
+    r->url      = url;
+    r->cert     = ca;
+    if (kind == Job::Poll) {
+        r->url = r->url.substr(0, r->url.rfind('/') + 1) + "poll.php";
+    } else {
+        fields["native_layout"] = "grid1";
+        fields["format"]        = "native";
+        fields["width"]         = "30";
+        fields["height"]        = std::to_string(height);
+        fields.erase("bearer");
+        if (kind != Job::Login) {
+            r->token         = token;
+            fields["bearer"] = token;
+        }
+    }
+    r->fields = std::move(fields);
+    job       = kind;
+    request   = std::move(r);
+    dispatchRequest();
+    dirty = true;
+    return true;
 }
 void webHome() {
-  autoOpen = false;
-  if (token.empty())
-    startRequest(Job::Login, {{"op", "login"},
-                              {"user", get("username")},
-                              {"password", get("password")}});
-  else
-    startRequest(Job::Page, {{"op", "open"}});
+    ca.clear();
+    autoOpen = false;
+    if (token.empty()) {
+        startRequest(Job::Login, {
+                                     {       "op",         "login" },
+                                     {     "user", get("username") },
+                                     { "password", get("password") }
+        });
+    } else {
+        startRequest(Job::Page, {
+                                    { "op", "open" }
+        });
+    }
 }
 void complete() {
-  if (!request || !request->done.load())
-    return;
-  auto r = std::move(request);
-  auto &rep = r->reply;
-  dirty = true;
-  if (rep.code == 401 && job != Job::Poll) {
-    token.clear();
-    receiptSupport = false;
-    userId.clear();
-    revision.clear();
-    prefs.remove("token");
-    if (job != Job::Login) {
-      say("Session expired. Open server to sign in");
-      return;
+    if (!request || !request->done.load()) {
+        return;
     }
-  }
-  if (!rep.error.empty() || rep.code < 200 || rep.code >= 300) {
-    std::string why = rep.error;
-    Page err;
-    if (why.empty() && err.parse(rep.body)) {
-      for (auto &rec : err.records)
-        if (rec.op == 'T')
-          why += " " + rec.args[0];
+    // HTTPClient returns this code only when connect failed, before it wrote a
+    // request.
+    if (!request->cellular && request->reply.code == HTTPC_ERROR_CONNECTION_REFUSED && dataReady()) {
+        wifiCooling       = true;
+        wifiRetryAt       = millis() + 45000;
+        request->cellular = true;
+        request->started  = false;
+        request->queuedAt = millis();
+        request->reply    = { };
+        request->done.store(false);
+        dispatchRequest();
+        return;
     }
-    say("HTTP " + std::to_string(rep.code) + " " + why);
-    return;
-  }
-  if (!rep.user.empty() && job != Job::Poll)
-    userId = rep.user;
-  if (job == Job::Page) {
-    if (rep.code == 204 && r->fields["route"] == "op=logout") {
-      prefs.remove("token");
-      token.clear();
-      receiptSupport = false;
-      userId.clear();
-      revision.clear();
-      device();
-      return;
+    auto r = std::move(request);
+    for (auto& line : r->modemEvents) {
+        hw.modem.resumeNotification(line);
     }
-    Page next;
-    if (rep.type.find("text/plain") != 0 || !next.parse(rep.body)) {
-      say("Invalid native page");
-      return;
-    }
-    receiptSupport = next.values.count("sms_receipts") &&
-                     next.values.at("sms_receipts") == "1";
-    for (auto &rec : next.records)
-      if (rec.op == 's' && rec.args[0] == "sms") {
-        const auto &id = rec.args[1];
-        if (id.size() == 32 &&
-            id.find_first_not_of("0123456789abcdef") == id.npos) {
-          std::string data;
-          if (disk::read("/incomming/" + id + ".ini", data, 32768) ||
-              disk::read("/outgoing/" + id + ".ini", data, 32768)) {
-            auto body = data.find("\n[body]\n");
-            if (body != data.npos)
-              rec = {'T', {data.substr(body + 8)}};
-          }
+    auto& rep = r->reply;
+    dirty     = true;
+    if (rep.code == 401 && job != Job::Poll) {
+        token.clear();
+        unreadIds.clear();
+        negotiatedSmsRoom.clear();
+        userId.clear();
+        revision.clear();
+        prefs.remove("token");
+        if (job != Job::Login) {
+            if (r->detached) {
+                return;
+            }
+            say("Session expired. Open server to sign in");
+            return;
         }
-      }
-    next.layout();
-    beginView(View::Web);
-    page = std::move(next);
-    return;
-  }
-  if (job == Job::Forward) {
-    Page ack;
-    if (rep.type.find("text/plain") != 0 || !ack.parse(rep.body) ||
-        ack.values["sms_ack"] != r->fields["sms_receipt"]) {
-      say("Unconfirmed SMS upload");
-      return;
     }
-    if (!SD.remove(outFile.c_str()))
-      say("SMS uploaded; queue removal failed");
-    return;
-  }
-  if (rep.code == 204 && job == Job::Poll)
-    return;
-  JsonDocument json;
-  if (rep.type.find("application/json") != 0 ||
-      deserializeJson(json, rep.body)) {
-    say("Invalid server JSON");
-    return;
-  }
-  if (job == Job::Poll) {
-    if (json["sync"] == true)
-      startRequest(Job::Sync, {{"op", "sync"}});
-    return;
-  }
-  if (job == Job::Sync) {
-    if (!json["unread"].is<JsonArray>() ||
-        !json["revision"].is<const char *>()) {
-      say("Invalid sync reply");
-      return;
+    if (!rep.error.empty() || rep.code < 200 || rep.code >= 300) {
+        if (r->detached) {
+            return;
+        }
+        std::string why = rep.error.empty() ? httpMessage(rep.body, rep.type) : rep.error;
+        if (rep.code <= 0) {
+            say(why.empty() ? "Connection failed" : why);
+        } else {
+            const char* operation = job == Job::Login ? "Login" : job == Job::Page ? "Page"
+                                                            : job == Job::Poll     ? "Poll"
+                                                            : job == Job::Forward  ? "SMS upload"
+                                                                                   : "Sync";
+            std::string summary   = std::string(operation) + " HTTP " + std::to_string(rep.code);
+            say(summary + " - tap for details");
+            httpDetails = summary + "\n" + (why.empty() ? "No readable server message." : why) + "\nPOST " + r->url;
+            if ((job == Job::Login || job == Job::Page) && modal.empty() && !editing) {
+                dialog(httpDetails, { });
+            }
+        }
+        return;
     }
-    revision = json["revision"].as<std::string>();
-    unread = json["unread"].size();
-    if (unread)
-      say(json["unread"][0]["title"] | "Unread message");
-    return;
-  }
-  if (!json["bearer"].is<const char *>()) {
-    say("Login returned no bearer");
-    return;
-  }
-  token = json["bearer"].as<std::string>();
-  prefs.remove("token");
-  prefs.putString("identity",
-                  (get("endpoint") + "\n" + get("username")).c_str());
-  prefs.putString("token", token.c_str());
-  startRequest(Job::Page, {{"op", "open"}});
+    if (!rep.user.empty() && job != Job::Poll) {
+        userId = rep.user;
+    }
+    if (rep.code == 204 && job == Job::Poll) {
+        return;
+    }
+    if (job == Job::Page) {
+        if (rep.code == 204 && r->fields["route"] == "op=logout") {
+            prefs.remove("token");
+            token.clear();
+            unreadIds.clear();
+            negotiatedSmsRoom.clear();
+            userId.clear();
+            revision.clear();
+            if (!r->detached) {
+                device();
+            }
+            return;
+        }
+        if (r->detached) {
+            return;
+        }
+        Page next;
+        if (rep.type.find("text/plain") != 0 || !next.parse(rep.body)) {
+            say("Invalid native page");
+            return;
+        }
+        negotiatedSmsRoom = next.values["device_sms_room"];
+        if (negotiatedSmsRoom.empty() || negotiatedSmsRoom.size() > 10 || negotiatedSmsRoom.find_first_not_of("0123456789") != std::string::npos || negotiatedSmsRoom == "0") {
+            negotiatedSmsRoom.clear();
+        }
+        for (auto& rec : next.records) {
+            if (rec.op == 's' && rec.args[0] == "sms") {
+                const auto& id = rec.args[1];
+                if (id.size() == 32 && id.find_first_not_of("0123456789abcdef") == id.npos) {
+                    std::string data;
+                    if (disk::read("/incomming/" + id + ".ini", data, 32768) || disk::read("/outgoing/" + id + ".ini", data, 32768)) {
+                        auto body = data.find("\n[body]\n");
+                        if (body != data.npos) {
+                            rec = { 'T', { data.substr(body + 8) } };
+                        }
+                    }
+                }
+            }
+        }
+        next.layout();
+        beginView(View::Web);
+        page = std::move(next);
+        return;
+    }
+    if (job == Job::Forward) {
+        Page ack;
+        if (rep.type.find("text/plain") != 0 || !ack.parse(rep.body) || ack.values["sms_ack"] != r->fields["sms_receipt"]) {
+            say("Unconfirmed SMS upload");
+            return;
+        }
+        if (!SD.remove(outFile.c_str())) {
+            say("SMS uploaded; queue removal failed");
+        }
+        return;
+    }
+    JsonDocument json;
+    if (rep.type.find("application/json") != 0 || deserializeJson(json, rep.body)) {
+        say("Invalid server JSON");
+        return;
+    }
+    if (job == Job::Poll) {
+        if (json["sync"] == true) {
+            startRequest(Job::Sync, {
+                                        { "op", "sync" }
+            });
+        }
+        return;
+    }
+    if (job == Job::Sync) {
+        if (!json["unread"].is<JsonArray>() || !json["revision"].is<const char*>()) {
+            say("Invalid sync reply");
+            return;
+        }
+        revision = json["revision"].as<std::string>();
+        unread   = json["unread"].size();
+        std::vector<uint64_t> ids;
+        bool newMessage = false;
+        for (JsonObject item : json["unread"].as<JsonArray>()) {
+            uint64_t id = item["id"].as<uint64_t>();
+            ids.push_back(id);
+            newMessage |= std::find(unreadIds.begin(), unreadIds.end(), id) == unreadIds.end();
+        }
+        unreadIds = std::move(ids);
+        if (newMessage) {
+            flashMessage();
+            say(json["unread"][0]["title"] | "Unread message");
+        }
+        return;
+    }
+    if (!json["bearer"].is<const char*>()) {
+        if (!r->detached) {
+            say("Login returned no bearer");
+        }
+        return;
+    }
+    token = json["bearer"].as<std::string>();
+    prefs.remove("token");
+    prefs.putString("identity",
+                    (get("endpoint") + "\n" + get("username")).c_str());
+    prefs.putString("token", token.c_str());
+    if (r->detached) {
+        return;
+    }
+    startRequest(Job::Page, {
+                                { "op", "open" }
+    });
 }
 std::string plain(std::string s) {
-  for (char &c : s)
-    if ((unsigned char)c < 32)
-      c = ' ';
-  return s;
+    for (char& c : s) {
+        if ((unsigned char)c < 32) {
+            c = ' ';
+        }
+    }
+    return s;
 }
-std::string firstFile(const char *dir) {
-  File root = SD.open(dir);
-  for (File f = root.openNextFile(); f; f = root.openNextFile()) {
-    std::string n = f.name();
-    if (!f.isDirectory() && n.size() == 36 && n.substr(32) == ".ini" &&
-        n.substr(0, 32).find_first_not_of("0123456789abcdef") == n.npos)
-      return n;
-  }
-  return {};
+std::string
+firstFile(const char* dir,
+          const std::function<bool(const std::string&)>& eligible = { }) {
+    File root = SD.open(dir);
+    for (File f = root.openNextFile(); f; f = root.openNextFile()) {
+        std::string n = f.name();
+        if (!f.isDirectory() && n.size() == 36 && n.substr(32) == ".ini" && n.substr(0, 32).find_first_not_of("0123456789abcdef") == n.npos && (!eligible || eligible(n))) {
+            return n;
+        }
+    }
+    return { };
 }
 std::string randomId() {
-  char s[33];
-  snprintf(s, sizeof(s), "%08lx%08lx%08lx%08lx", (unsigned long)esp_random(),
-           (unsigned long)esp_random(), (unsigned long)esp_random(),
-           (unsigned long)esp_random());
-  return s;
+    char s[33];
+    snprintf(s, sizeof(s), "%08lx%08lx%08lx%08lx", (unsigned long)esp_random(),
+             (unsigned long)esp_random(), (unsigned long)esp_random(),
+             (unsigned long)esp_random());
+    return s;
 }
 SmsMessage pendingSms;
 bool haveSms = false;
 void inbox() {
-  if (!haveSms)
-    haveSms = hw.modem.pollSms(pendingSms);
-  if (!haveSms)
-    return;
-  std::string id = randomId(),
-              data = "[message]\nid=" + id +
-                     "\nprotocol=sms\nsender=" + plain(pendingSms.phone) +
-                     "\ntimestamp=" + std::to_string(pendingSms.timestamp) +
-                     "\n\n[body]\n" + pendingSms.body;
-  if (disk::save("/incomming/" + id + ".ini", data))
-    haveSms = false;
-  else
-    say("Cannot store incoming SMS");
+    if (!haveSms) {
+        haveSms = hw.modem.pollSms(pendingSms);
+    }
+    if (!haveSms) {
+        return;
+    }
+    std::string id   = randomId(),
+                data = "[message]\nid=" + id + "\nprotocol=sms\nsender=" + plain(pendingSms.phone) + "\ntimestamp=" + std::to_string(pendingSms.timestamp) + "\n\n[body]\n" + pendingSms.body;
+    if (disk::save("/incomming/" + id + ".ini", data)) {
+        haveSms = false;
+        flashMessage();
+    } else {
+        say("Cannot store incoming SMS");
+    }
 }
 void queues() {
-  if (!modal.empty() || editing || incomingCall || activeCall || locked ||
-      request || !sdOK)
-    return;
-  std::string n = firstFile("/incomming"), data;
-  if (!n.empty()) {
-    std::string p = "/incomming/" + n;
-    if (!disk::read(p, data, 32768))
-      return;
-    auto at = data.find("\n[body]\n");
-    if (at == data.npos) {
-      say("Invalid SMS file");
-      return;
-    }
-    std::string dest = get("endpoint") + "\naccount=" + get("username") +
-                       "\nroom=" + get("sms_room");
-    std::string clean = data.substr(0, at) + "\nendpoint=" + dest +
-                        "\n[body]\n" + plain(data.substr(at + 8));
-    dialog(
-        "Forward to room " + get("sms_room") + "?\n" + data.substr(at + 8) +
-            "\nY Save   N Delete",
-        [p, n, clean]() {
-          if (atoi(get("sms_room").c_str()) <= 0) {
-            say("Set an SMS room first");
-            return;
-          }
-          if (disk::save("/outgoing/" + n, clean) && SD.remove(p.c_str()))
-            say("SMS queued");
-          else
-            say("Queue write failed");
-        },
-        [p]() {
-          if (!SD.remove(p.c_str()))
-            say("Delete failed");
-        });
-    return;
-  }
-  if (!receiptSupport || token.empty() || WiFi.status() != WL_CONNECTED ||
-      atoi(get("sms_room").c_str()) <= 0)
-    return;
-  n = firstFile("/outgoing");
-  if (n.empty())
-    return;
-  outFile = "/outgoing/" + n;
-  if (!disk::read(outFile, data, 32768))
-    return;
-  auto body = data.find("\n[body]\n"), sender = data.find("\nsender=");
-  if (body == data.npos || sender == data.npos)
-    return;
-  std::string expected = "\nendpoint=" + get("endpoint") +
-                         "\naccount=" + get("username") +
-                         "\nroom=" + get("sms_room");
-  if (data.substr(0, body).find(expected + "\n") == data.npos &&
-      (body < expected.size() ||
-       data.compare(body - expected.size(), expected.size(), expected) != 0)) {
-    say("Queued SMS destination changed");
-    return;
-  }
-  sender += 8;
-  std::string phone = data.substr(sender, data.find('\n', sender) - sender);
-  startRequest(Job::Forward, {{"route", "op=send"},
-                              {"room_id", get("sms_room")},
-                              {"title", "SMS " + phone},
-                              {"body", data.substr(body + 8)},
-                              {"sms_receipt", n.substr(0, 32)}});
-}
-void activate(int id) {
-  if (id < 0 || size_t(id) >= page.records.size())
-    return;
-  Record r = page.records[id];
-  auto &a = r.args;
-  if (r.op == 'b') {
-    if (page.values.count(a[1]))
-      page.values.erase(a[1]);
-    else
-      page.values[a[1]] = "1";
-    page.layout();
-    dirty = true;
-    return;
-  }
-  if (r.op != 'a') {
-    auto c =
-        std::find_if(page.controls.begin(), page.controls.end(),
-                     [&](const Control &c) { return c.record == size_t(id); });
-    if (c != page.controls.end())
-      page.offset = std::min(
-          c->row, std::max(0, int(page.cells.size() / width) - height));
-    bool hide = a[1].find("password") != std::string::npos;
-    auto value = page.values[a[1]];
-
-    startEdit(id, a[0], value, r.op == 'I', hide);
-    return;
-  }
-  std::string target = a[0];
-  if (view == View::Web) {
-    if (target.rfind("tel:", 0) == 0 || target.rfind("sms:", 0) == 0) {
-      auto number = target.substr(4);
-      bool dial = target[0] == 't';
-      dialog((dial ? "Dial " : "Compose SMS to ") + number + "?",
-             [number, dial]() {
-               if (dial) {
-                 stopMusic();
-                 say(hw.modem.dial(number) ? "Dialing" : "Call unavailable");
-               } else
-                 smsPage(number);
-             });
-      return;
-    }
-    auto send = [target]() {
-      Fields f = page.values;
-      f["route"] = target;
-      startRequest(Job::Page, std::move(f));
-    };
-    if (enabled("confirm_submit"))
-      dialog(a[1] + "?", send);
-    else
-      send();
-    return;
-  }
-  if (view == View::Files && target.rfind("file", 0) == 0) {
-    selected = atoi(target.c_str() + 4);
-    openFile(false);
-    return;
-  }
-  if (target == "settings") {
-    settingsPath = "/device.ini";
-    settingsPage();
-  } else if (target == "web")
-    webHome();
-  else if (target == "files") {
-    folder = "/documents";
-    selected = 0;
-    filesPage();
-  } else if (target == "sms")
-    smsPage();
-  else if (target == "save")
-    dialog("Save settings?", saveSettings);
-  else if (target == "sendSms" || target == "dial") {
-    std::string number = page.values["number"], body = page.values["body"];
-    dialog(a[1] + " " + number + "?", [number, body, target]() {
-      if (target == "dial") {
-        stopMusic();
-        say(hw.modem.dial(number) ? "Dialing" : "Call unavailable");
-      } else
-        say(hw.modem.sendSms(number, body) ? "SMS queued at modem"
-                                           : "SMS unavailable");
-    });
-  }
-}
-const Text symbols = U"äöüÄÖÜß€©°✓✗★♥→←↑↓☺😀";
-void home() {
-  if (view == View::Web)
-    webHome();
-  else
-    device();
-}
-void key(uint32_t c) {
-  lastInput = millis();
-  digitalWrite(board::pin::kFrontlight,
-               atoi(get("backlight_seconds").c_str()) > 0);
-  dirty = true;
-  if (c == term::lock) {
-    locked = !locked;
-    return;
-  }
-  if (locked || !c)
-    return;
-  if (incomingCall || activeCall) {
-    if (incomingCall && (c == 'y' || c == 'Y' || c == ok || c == '\r'))
-      hw.modem.answer();
-    if (c == 'n' || c == 'N' || c == 27)
-      hw.modem.hangup();
-    return;
-  }
-  if (!modal.empty()) {
-    if (c == 'y' || c == 'Y' || c == ok || c == '\r')
-      decide(true);
-    else if (c == 'n' || c == 'N')
-      decide(false);
-    else if (c == 27) {
-      modal.clear();
-      yes = {};
-      no = {};
-    }
-    return;
-  }
-  if (choosing) {
-    if (c == 27)
-      choosing = false;
-    else if (c >= 'a' && c < 'a' + symbols.size()) {
-      editor.key(symbols[c - 'a']);
-      choosing = false;
-    }
-    return;
-  }
-  if (editing) {
-    if (c == previous)
-      c = ' ';
-    if (c == picker) {
-      choosing = true;
-      return;
-    }
-    if (c == ok) {
-      commitEdit();
-      return;
-    }
-    if (c == 27) {
-      editing = false;
-      editor = Editor{};
-      return;
-    }
-    editor.key(c);
-    return;
-  }
-  if (request && (job == Job::Page || job == Job::Login))
-    return;
-  if (c == mute) {
-    for (auto &r : settings)
-      if (r.key == "mute__bool")
-        r.value = r.value == "1" ? "0" : "1";
-    stopMusic();
-    hw.modem.setCallVolume(enabled("mute") ? 0 : 4);
-    disk::save("/device.ini", disk::serialize(settings));
-    return;
-  }
-  if (c == '\r' && view == View::Web && page.controls.size() == 1) {
-    activate(page.controls.front().record);
-    return;
-  }
-  if (c == 27) {
-    if (view == View::Files && folder != "/documents") {
-      folder.resize(folder.rfind('/'));
-      filesPage();
-    } else {
-      stopMusic();
-      device();
-    }
-    return;
-  }
-  if (c == 'q' || c == 'Q') {
-    home();
-    return;
-  }
-  if (view == View::Reader) {
-    if (c == ' ' || c == previous) {
-      if (!reader.turn(c == previous))
-        say("Read failed");
-    }
-    return;
-  }
-  if (view == View::Files) {
-    if (c == 'n' || c == 'N') {
-      startEdit(-1, "New filename", "", false);
-      return;
-    }
-    if (c == ' ' || c == previous) {
-      if (!files.empty())
-        selected =
-            (selected + (c == ' ' ? 1 : files.size() - 1)) % files.size();
-      filesPage();
-      return;
-    }
-    if (c == 'e' || c == 'E') {
-      openFile(true);
-      return;
-    }
-    if (c == '\r') {
-      openFile(false);
-      return;
-    }
-    if (c == 8 && !files.empty()) {
-      std::string n = files[selected];
-      if (n.back() == '/') {
-        say("Select a regular file");
+    if (mode != Mode::Normal || !modal.empty() || editing || incomingCall || activeCall || kbdLocked || request || !sdOK) {
         return;
-      }
-      dialog("Delete " + n + "?", [n]() {
-        bool done = SD.remove((folder + "/" + n).c_str());
-        filesPage();
-        if (!done)
-          say("Delete failed");
-      });
-      return;
     }
-  }
-  if (c == ' ' || c == previous || c == up || c == down) {
-    page.scroll(c == ' ' || c == down ? 1 : -1);
-    return;
-  }
-  if (c < 128)
-    activate(page.shortcut(toupper(c)));
+    std::string n = firstFile("/incomming"), data;
+    if (!n.empty()) {
+        std::string p = "/incomming/" + n;
+        if (!disk::read(p, data, 32768)) {
+            return;
+        }
+        auto at = data.find("\n[body]\n");
+        if (at == data.npos) {
+            say("Invalid SMS file");
+            return;
+        }
+        std::string dest  = get("endpoint") + "\naccount=" + get("username") + "\nroom=@sms";
+        std::string clean = data.substr(0, at) + "\nendpoint=" + dest + "\n[body]\n" + plain(data.substr(at + 8));
+        dialog(
+            std::string("Save to your SMS room?\n") + data.substr(at + 8),
+            [p, n, clean]() {
+                if (disk::save("/outgoing/" + n, clean) && SD.remove(p.c_str())) {
+                    say("");
+                } else {
+                    say("Queue write failed");
+                }
+            },
+            [p]() {
+                if (!SD.remove(p.c_str())) {
+                    say("Delete failed");
+                }
+            });
+        return;
+    }
+    if (negotiatedSmsRoom.empty() || token.empty() || !networkReady()) {
+        return;
+    }
+    std::string expected = "\nendpoint=" + get("endpoint") + "\naccount=" + get("username") + "\nroom=";
+    size_t binding = 0, body = 0, sender = 0;
+    n = firstFile("/outgoing", [&](const std::string& candidate) {
+        auto path = "/outgoing/" + candidate;
+        if (!disk::read(path, data, 32768)) {
+            return false;
+        }
+        body   = data.find("\n[body]\n");
+        sender = data.find("\nsender=");
+        if (body == data.npos || sender >= body) {
+            return false;
+        }
+        binding = data.rfind(expected, body);
+        return binding != data.npos && binding + expected.size() <= body;
+    });
+    if (n.empty()) {
+        return;
+    }
+    outFile          = "/outgoing/" + n;
+    std::string room = data.substr(binding + expected.size(), body - binding - expected.size());
+    if (room != "@sms" && room != negotiatedSmsRoom) {
+        if (room.empty() || room.find_first_not_of("0123456789") != room.npos) {
+            say("Invalid SMS destination");
+            return;
+        }
+        std::string migrated = data.substr(0, binding + expected.size()) + "@sms" + data.substr(body);
+        dialog("Move queued SMS from room " + room + " to your SMS room?",
+               [path = outFile, migrated]() {
+                   if (!disk::save(path, migrated)) {
+                       say("SMS queue write failed");
+                   }
+               });
+        return;
+    }
+    sender += 8;
+    std::string phone = data.substr(sender, data.find('\n', sender) - sender);
+    startRequest(Job::Forward, {
+                                   { "route", "op=sms_import" },
+                                   { "room_id", negotiatedSmsRoom },
+                                   { "title", "SMS " + phone },
+                                   { "body", data.substr(body + 8) },
+                                   { "sms_receipt", n.substr(0, 32) }
+    });
 }
-void touchInput(ui::Input in) {
-  if (locked)
-    return;
-  lastInput = millis();
-  digitalWrite(board::pin::kFrontlight,
-               atoi(get("backlight_seconds").c_str()) > 0);
-  dirty = true;
-  if (in.kind == ui::Input::Kind::Key) {
-    if (in.key == ui::Key::Compose) {
-      if (editing || incomingCall || !modal.empty())
-        key(ok);
-      else if (view == View::Reader)
-        device();
-      else if (!request)
-        smsPage();
-    } else if (in.key == ui::Key::Inbox) {
-      if (!editing && modal.empty() && !incomingCall && !activeCall && !request)
-        home();
-    } else if (view == View::Web && !editing && modal.empty() &&
-               !incomingCall && !activeCall && !request) {
-      for (size_t i = 0; i < page.records.size(); ++i)
-        if (page.records[i].op == 'a' && page.records[i].args[0] == "op=star") {
-          activate(i);
-          break;
+void draw();
+void powerOff() {
+    if (request || haveSms || hw.modem.hasPendingSms() || incomingCall || activeCall || hw.modem.state() == ModemState::Dialing) {
+        say("Device busy. Try again.");
+        return;
+    }
+    uint8_t address = 0, id, input=0, control;
+    for (auto chip : { board::i2c::kChargerSy6970, board::i2c::kChargerBq25896 }) {
+        if (hw.bus.readRegister(chip, 0x14, id) && ((id >> 3) & 7) == (chip == board::i2c::kChargerSy6970 ? 1 : 0)) {
+            address = chip;
+            break;
         }
     }
-    return;
-  }
-  int x = in.x / 8, y = in.y / 8;
-  if (incomingCall || activeCall || !modal.empty()) {
-    if (y >= 36)
-      key(x < 15 ? 'y' : 'n');
-    return;
-  }
-  if (choosing) {
-    if (y >= 3 && y < 3 + (int)symbols.size())
-      key('a' + y - 3);
-    return;
-  }
-  if (editing) {
-    if (y == 39)
-      key(ok);
-    else if (y >= 2)
-      editor.position(editTop + y - 2, x);
-    return;
-  }
-  if (request && (job == Job::Login || job == Job::Page))
-    return;
-  if (y < 2) {
-    if (x < 3)
-      home();
-    else
-      device();
-    return;
-  }
-  if (x == 0 || x == 29) {
-    key(x == 0 ? previous : ' ');
-    return;
-  }
-  if (view != View::Reader)
-    activate(page.hit(x, y - 2));
-}
-void line(int y, const std::string &str, bool inv = false) {
-  Text t;
-  decode(str, t);
-  for (int x = 0; x < width; ++x)
-    hw.cell(x, y, (x < int(t.size()) ? t[x] : ' ') | (inv ? inverse : 0));
-}
-void wrapped(int y, const std::string &str) {
-  Editor e;
-  decode(str, e.text);
-  for (size_t start = 0; start < e.text.size() && y < 36;) {
-    size_t end = e.rowEnd(start);
-    size_t count = end - start - (e.text[end - 1] == '\n');
-    line(y++, encode(e.text.substr(start, count)));
-    start = end;
-  }
-}
-void draw() {
-  dirty = false;
-  hw.display.beginFrame();
-  time_t now = time(nullptr);
-  struct tm t{};
-  gmtime_r(&now, &t);
-  char bar[80];
-  snprintf(
-      bar, sizeof(bar), "Q %02d:%02d W%d C%d B%d%%%s %s%s%s%s%s", t.tm_hour,
-      t.tm_min,
-      WiFi.status() == WL_CONNECTED ? std::clamp((WiFi.RSSI() + 100) / 10, 0, 5)
-                                    : 0,
-      hw.modem.signalBars(), battery, charging ? "+" : "",
-      locked ? "LOCK " : "", keyboard.shift ? "S" : "", keyboard.alt ? "A" : "",
-      keyboard.sym ? "Y" : "", enabled("mute") ? " M" : "");
-  line(0, bar, true);
-  line(1, editing                ? editTitle
-          : view == View::Reader ? reader.path
-          : notice.empty()       ? "Communicator"
-                                 : notice);
-  if (incomingCall || activeCall || !modal.empty()) {
-    wrapped(4, incomingCall ? "Incoming call\n" + caller
-               : activeCall ? "Call connected\n" + caller
-                            : modal);
-    line(37,
-         incomingCall ? "Y Accept          N Deny"
-         : activeCall ? "                  N End call"
-                      : "Y Confirm         N Decline",
-         true);
-  } else if (choosing) {
-    line(2, "Select a character");
-    for (size_t i = 0; i < symbols.size(); i++)
-      line(i + 3, std::string(1, 'a' + i) + " " + encode({symbols[i]}));
-  } else if (editing) {
-    auto focus = editor.location(editor.cursor);
-    editTop = focus.row >= height ? focus.row - height + 1 : 0;
-    size_t start = editor.rowStart(editTop);
-    for (int y = 0; y < height; ++y) {
-      size_t end = editor.rowEnd(start);
-      for (size_t col = 0; col < width && start + col <= end; ++col) {
-        size_t index = start + col;
-        char32_t c = index < end && editor.text[index] != '\n'
-                         ? (secret ? '*' : editor.text[index])
-                         : ' ';
-        hw.cell(col, 2 + y,
-                c | (index == editor.cursor && editTop + y == focus.row
-                         ? inverse
-                         : 0));
-      }
-      if (end == start ||
-          (end == editor.text.size() && focus.row <= editTop + y))
-        break;
-      start = end;
+    if (!address || !hw.bus.readRegister(address, 0x11, input) || !hw.bus.readRegister(address, 0x09, control)) {
+        say("Charger unavailable");
+        return;
     }
-    line(39, notice.empty() ? "Sym+Enter save | Sym+Del exit" : notice, true);
-  } else {
-    for (int y = 0; y < height; y++)
-      for (int x = 0; x < width; x++) {
-        int i = y * width + x;
-        char32_t c =
-            view == View::Reader
-                ? (size_t(i) < reader.visible.size() ? reader.visible[i] : ' ')
-                : page.cell(x, y);
-        hw.cell(x, y + 2, c);
-      }
-    line(39,
-         request && (job == Job::Page || job == Job::Login) ? "Connecting..."
-         : view == View::Reader ? "Space next | Sym+Del home"
-                                : "Space scroll | Sym+Del device",
-         true);
-  }
-  hw.display.endFrame();
+    if (input & 0x80) {
+        say("Power off was blockes. Try again.");
+        return;
+    }
+    say("Powering off...");
+    draw();
+    stopMusic();
+    resumePlaylist = notificationPending = false;
+    hw.modem.shutdown();
+    auto start = millis();
+    while (hw.modem.state() != ModemState::Off && millis() - start < 15000) {
+        hw.modem.poll();
+        delay(10);
+    }
+    if (hw.modem.state() == ModemState::Off && hw.bus.readRegister(address, 0x11, input) && !(input & 0x80)) {
+        // Both MAX charger variants use REG09[5] for BATFET disable; clear the delay bit.
+        if (hw.bus.writeRegister(address, 0x09, (control & ~0x08) | 0x20)) {
+            delay(1000);
+        }
+    }
+    applySettings();
+    say("Power off failed; check USB");
+}
+void activate(int id) {
+    if (id < 0 || size_t(id) >= page.records.size()) {
+        return;
+    }
+    Record r = page.records[id];
+    auto& a  = r.args;
+    if (r.op == 'b') {
+        if (page.values.count(a[1])) {
+            page.values.erase(a[1]);
+        } else {
+            page.values[a[1]] = "1";
+        }
+        page.layout();
+        dirty = true;
+        return;
+    }
+    if (r.op != 'a') {
+        auto c = std::find_if(page.controls.begin(), page.controls.end(),
+                              [&](const Control& c) { return c.record == size_t(id); });
+        if (c != page.controls.end()) {
+            page.offset = std::min(
+                c->row, std::max(0, int(page.cells.size() / width) - height));
+        }
+        bool hide  = a[1].find("password") != std::string::npos;
+        auto value = page.values[a[1]];
+
+        startEdit(id, a[0], value, r.op == 'I', hide);
+        return;
+    }
+    std::string target = a[0];
+    if (view == View::Web) {
+        if (target.rfind("tel:", 0) == 0 || target.rfind("sms:", 0) == 0) {
+            auto number = target.substr(4);
+            bool dial   = target[0] == 't';
+            dialog((dial ? "Dial " : "Compose SMS to ") + number + "?",
+                   [number, dial]() {
+                       if (dial) {
+                           stopMusic();
+                           say(hw.modem.dial(number) ? "Dialing" : "Call unavailable");
+                       } else {
+                           smsPage(number);
+                       }
+                   });
+            return;
+        }
+        auto send = [target]() {
+            Fields f   = page.values;
+            f["route"] = target;
+            startRequest(Job::Page, std::move(f));
+        };
+        if (enabled("confirm_submit")) {
+            dialog(a[1] + "?", send);
+        } else {
+            send();
+        }
+        return;
+    }
+    if (view == View::Modes && target == "poweroff") {
+        dialog("Power off the device?", powerOff);
+        return;
+    }
+    if (view == View::Modes && target.size() == 5 && target.compare(0, 4, "mode") == 0) {
+        if (request) {
+            say("Request active. Try again.");
+            return;
+        }
+        mode = static_cast<Mode>(target[4] - '0');
+        prefs.putUChar("mode", static_cast<uint8_t>(mode));
+        applySettings();
+        modesPage();
+        return;
+    }
+    if (target == "usb") {
+        dialog("Share the entire SD card with the computer? Calls and apps pause.", []() {
+            if (!sdOK || request || haveSms || incomingCall || activeCall || hw.modem.state() == ModemState::Dialing) {
+                say(sdOK ? "Device busy. Try again." : "No SD card mounted");
+                return;
+            }
+            stopMusic();
+            hw.font.close();
+            SD.end();
+            usbDrive::nextBoot = usbDrive::bootTag;
+            ESP.restart();
+        });
+    } else if (target == "modes") {
+        modesPage();
+    } else if (target == "settings") {
+        settingsPath = "/device.ini";
+        settingsPage();
+    } else if (target == "web") {
+        webHome();
+    } else if (target == "files") {
+        folder   = "/";
+        selected = 0;
+        filesPage();
+    } else if (target == "sms") {
+        callMinimized = false;
+        smsPage();
+    } else if (target == "save") {
+        dialog("Save settings?", saveSettings);
+    } else if (target == "sendSms" || target == "dial") {
+        std::string number = page.values["number"], body = page.values["body"];
+        dialog(a[1] + " " + number + "?", [number, body, target]() {
+            if (target == "dial") {
+                stopMusic();
+                say(hw.modem.dial(number) ? "Dialing" : "Call unavailable");
+            } else {
+                say(hw.modem.sendSms(number, body) ? "" : "SMS unavailable");
+            }
+        });
+    }
+}
+//                     abcdefghijklmnopqrstuvwxyz
+const Text symbols = U"äöüÄÖÜß€°★❤→←↑↓☺😀😂🤣👍😭🙏😘🥰😍😊";
+
+void home() {
+    autoOpen = false;
+    if (request && (job == Job::Page || job == Job::Login)) {
+        request->detached = true;
+    }
+    callMinimized = incomingCall || activeCall;
+    device();
+}
+void updateLights(uint32_t now) {
+    static int oldFront = -1, oldKeyboard = -1;
+    auto age  = now - lastInput;
+    int front = lightsActivated && age < lightDuration ? frontDuty : 0;
+    int keys  = lightsActivated && age < keyboardDuration ? keyboardDuty : 0;
+    if (flashing) {
+        auto elapsed = now - flashAt;
+        flashing     = elapsed < 1200;
+        if (flashing) {
+            keys = elapsed % 400 < 200 ? 255 : 0;
+        }
+    }
+    if (keys != oldKeyboard) {
+        analogWrite(board::pin::kKeyboardBacklight, keys);
+        oldKeyboard = keys;
+    }
+    if (front != oldFront) {
+        analogWrite(board::pin::kFrontlight, front);
+        oldFront = front;
+    }
+    if (age >= std::max(lightDuration, keyboardDuration)) {
+        lightsActivated = false;
+    }
+}
+void activity() {
+    setIdleClock(false);
+    lastInput = millis();
+    lightsActivated = true;
+    updateLights(lastInput);
+}
+void key(uint32_t c) {
+    activity();
+    dirty = true;
+    if (c == term::lock) {
+        kbdLocked = !kbdLocked;
+        keyboard.untoggleAllKeys();
+        return;
+    }
+    if (kbdLocked || !c) {
+        return;
+    }
+    if ((c == 'q' || c == 'Q') && ((!editing && !choosing) || callVisible() || !modal.empty())) {
+        home();
+        return;
+    }
+    if (callVisible()) {
+        if (incomingCall && (c == ok || c == '\r')) {
+            stopRing();
+            hw.modem.answer();
+        }
+        if (c == 'n' || c == 'N' || c == 27) {
+            stopRing();
+            hw.modem.hangup();
+        }
+        return;
+    }
+    if (!modal.empty()) {
+        if (c == ' ' && (dialogNext || dialogOffset)) {
+            dialogOffset = dialogNext;
+            return;
+        }
+        if (c == ok || c == '\r') {
+            decide(true);
+        } else if (c == 'n' || c == 'N') {
+            decide(false);
+        } else if (c == 27) {
+            modal.clear();
+            yes = { };
+            no  = { };
+        }
+        return;
+    }
+    if (choosing) {
+        if (c == 27 || c == '\b') {
+            choosing = false;
+            keyboard.untoggleAllKeys();
+        } else if (c >= 'a' && c < 'a' + symbols.size()) {
+            editor.key(symbols[c - 'a']);
+            choosing = false;
+            keyboard.untoggleAllKeys();
+        }
+        return;
+    }
+    if (editing) {
+        if (c == previous) {
+            c = ' ';
+        }
+        if (c == picker) {
+            choosing = true;
+            return;
+        }
+        if (c == ok) {
+            commitEdit();
+            return;
+        }
+        if (c == 27) {
+            editing = false;
+            keyboard.untoggleAllKeys();
+            editor  = Editor { };
+            return;
+        }
+        editor.key(c);
+        return;
+    }
+    if (request && !request->detached && (job == Job::Page || job == Job::Login)) {
+        return;
+    }
+    if (c == mute) {
+        for (auto& r : settings) {
+            if (r.key == "mute__bool") {
+                r.value = r.value == "1" ? "0" : "1";
+            }
+        }
+        stopMusic();
+        notificationPending = resumePlaylist = false;
+        hw.transport.muteCalls(quiet() || enabled("mute"));
+        hw.modem.setCallVolume((quiet() || enabled("mute")) ? 0 : 4);
+        disk::save("/device.ini", disk::serialize(settings));
+        return;
+    }
+    if (c == '\r' && view == View::Web && page.controls.size() == 1) {
+        activate(page.controls.front().record);
+        return;
+    }
+    if (c == 27) {
+        if (view == View::Files && folder != "/") {
+            folder.resize(std::max<size_t>(1, folder.rfind('/')));
+            selected = 0;
+            filesPage();
+        } else {
+            stopMusic();
+            device();
+        }
+        return;
+    }
+    if (view == View::Reader) {
+        if (c == ' ' || c == previous) {
+            if (!reader.turn(c == previous)) {
+                say("Read failed");
+            }
+        }
+        return;
+    }
+    if (view == View::Files) {
+        if (c == 'n' || c == 'N') {
+            startEdit(-1, "New filename", "", false);
+            return;
+        }
+        if (c == ' ' || c == previous || c == up || c == down) {
+            if (!files.empty()) {
+                selected = (selected + ((c == ' ' || c == down) ? 1 : files.size() - 1)) % files.size();
+            }
+            return;
+        }
+        if (c == 'e' || c == 'E') {
+            openFile(true);
+            return;
+        }
+        if (c == '\r') {
+            openFile(false);
+            return;
+        }
+        if (c == 8 && !files.empty()) {
+            std::string n = files[selected];
+            if (n.back() == '/') {
+                say("Select a regular file");
+                return;
+            }
+            dialog("Delete " + n + "?", [n]() {
+                bool done = SD.remove((childPath(n)).c_str());
+                filesPage();
+                if (!done) {
+                    say("Delete failed");
+                }
+            });
+            return;
+        }
+    }
+    if (c == ' ' || c == previous || c == up || c == down) {
+        page.scroll(c == ' ' || c == down ? 1 : -1);
+        return;
+    }
+    if (c < 128) {
+        activate(page.shortcut(toupper(c)));
+    }
+}
+void touchInput(ui::Input in) {
+    if (kbdLocked) {
+        return;
+    }
+    dirty = true;
+    if (in.kind == ui::Input::Kind::Key) {
+        if (in.key == ui::Key::Compose) {
+            if (editing || callVisible() || !modal.empty()) {
+                key(ok);
+            } else if (view == View::Reader) {
+                device();
+            } else if (!request) {
+                smsPage();
+            }
+        } else if (in.key == ui::Key::Inbox) {
+            if (!editing && !choosing) {
+                home();
+            }
+        } else if (view == View::Web && !editing && modal.empty() && !callVisible() && !request) {
+            for (size_t i = 0; i < page.records.size(); ++i) {
+                if (page.records[i].op == 'a' && page.records[i].args[0] == "op=star") {
+                    activate(i);
+                    break;
+                }
+            }
+        }
+        return;
+    }
+    if (in.y < margin || in.y >= 320 - margin) {
+        return;
+    }
+    int x = in.x / 8, y = (in.y - margin) / cellHeight;
+    if (callVisible() || !modal.empty()) {
+        if (!callVisible() && y == footer && (dialogNext || dialogOffset)) {
+            key(' ');
+        }
+        if (y == dialogButtonRow) {
+            key(x < 15 ? '\r' : 'n');
+        }
+        return;
+    }
+    if (choosing) {
+        int i = (y - 3) * 2 + (x >= 15);
+        if (y >= 3 && i < (int)symbols.size()) {
+            key('a' + i);
+        }
+        return;
+    }
+    if (editing) {
+        if (y == footer) {
+            key(ok);
+        } else if (y >= 3) {
+            editor.position(editTop + y - 3, x);
+        }
+        return;
+    }
+    if (request && !request->detached && (job == Job::Login || job == Job::Page)) {
+        return;
+    }
+    if (y == 1) {
+        if (!notice.empty() && !httpDetails.empty()) {
+            dialog(httpDetails, { });
+        }
+        return;
+    }
+    if (y == 0) {
+        if (x < 3) {
+            home();
+        } else {
+            device();
+        }
+        return;
+    }
+    if (view == View::Files && x > 0 && x < 29) {
+        if (y >= 4 && y < footer) {
+            size_t i = fileTop() + y - 4;
+            if (i < files.size()) {
+                selected = i;
+                openFile(false);
+            }
+        }
+        return;
+    }
+    if (x == 0 || x == 29) {
+        key(x == 0 ? previous : ' ');
+        return;
+    }
+    if (view != View::Reader) {
+        activate(page.hit(x, y - 2));
+    }
+}
+
+void line(int y, const Text& t, bool inv = false) {
+    for (int x = 0; x < width; ++x) {
+        hw.cell(x, y, (x < int(t.size()) ? t[x] : U' ') | (inv ? inverse : 0));
+    }
+}
+void line(int y, const std::string& str, bool inv = false) {
+    static Text t;
+    decode(str, t);
+    line(y, t, inv);
+}
+
+const std::string& scrollFooterText(){
+    static std::string scrollMsg(u8"SPC ⏷ ⍙SPC ⏶ ");
+    static std::string lockedMsg(u8"⎇↲: 🔓 ");
+    return kbdLocked?lockedMsg : scrollMsg;
+}
+
+
+void drawDialog(const std::string& message, const std::string& buttons) {
+    Text text;
+    decode(message, text);
+    int x = 1, y = 4;
+    size_t offset = callVisible() ? 0 : dialogOffset;
+    size_t i      = offset;
+    for (; i < text.size() && y < dialogButtonRow; ++i) {
+        auto c = text[i];
+        if (c == '\n') {
+            ++y;
+            x = 1;
+            continue;
+        }
+        hw.cell(x++, y, c);
+        if (x == width - 1) {
+            x = 1;
+            ++y;
+        }
+    }
+    if (!callVisible()) {
+        dialogNext = i < text.size() ? i : 0;
+        if (dialogNext || dialogOffset) {
+            line(footer, scrollFooterText(), true);
+        }
+    }
+    for (int row = 3; row <= footer - 1; ++row) {
+        hw.cell(0, row, row == 3 ? U'╭' : row == footer - 1 ? U'╰'
+                                                            : U'│');
+        hw.cell(width - 1, row, row == 3 ? U'╮' : row == footer - 1 ? U'╯'
+                                                                    : U'│');
+    }
+    term::decode(buttons, text);
+    for (int col = 1; col < width - 1; ++col) {
+        hw.cell(col, 3, U'─');
+        hw.cell(col, footer - 1, U'─');
+        hw.cell(col, footer - 2,
+                inverse | (col <= int(text.size()) ? text[col - 1] : U' '));
+    }
+}
+
+const char* barSymbol(int percent) {
+    if (percent < 0) {
+        return u8"☒";
+    }
+    if (percent > 90) {
+        return u8"█";
+    }
+    if (percent > 80) {
+        return u8"▇";
+    }
+    if (percent > 70) {
+        return u8"▆";
+    }
+    if (percent > 60) {
+        return u8"▅";
+    }
+    if (percent > 50) {
+        return u8"▄";
+    }
+    if (percent > 40) {
+        return u8"▃";
+    }
+    if (percent > 30) {
+        return u8"▂";
+    }
+    if (percent > 20) {
+        return u8"▁";
+    }
+    return u8"!";
+}
+
+void draw() {
+    dirty = false;
+    hw.display.beginFrame();
+    time_t now = time(nullptr);
+    struct tm t { };
+    gmtime_r(&now, &t);
+
+    static Text statusText;
+    char bar[80];
+    snprintf(
+        bar,
+        sizeof(bar),
+        u8" %s 📶%s 📱%s 🔋%s%s  %02d:%02d  %s%s%s%s%s %s",
+        unread!=0 ? "🔔" : "",
+        barSymbol((WiFi.status() == WL_CONNECTED) ? std::clamp((abs(WiFi.RSSI()) + 100) / 10, 0, 5) * 20 : -1),
+        barSymbol((int)hw.modem.signalBars() /*0..5*/ * 20),
+        barSymbol(battery),
+        charging ? u8"🔌" : " ",
+        t.tm_hour,
+        t.tm_min,
+        kbdLocked ? u8"🔒" : u8"🔓",
+        keyboard.shift ? u8"⍙" : " ",
+        keyboard.alt ? u8"⎇" : " ",
+        keyboard.mic ? u8"🎙" : " ",
+        keyboard.sym ? u8"⎈" : " ",
+        enabled("mute") ? "🔇" : u8"♪");
+
+    decode(bar, statusText);
+    line(0, statusText);
+    line(1, notice);
+    if (callVisible() || !modal.empty()) {
+        drawDialog(callVisible() && incomingCall ? "Incoming call\n" + caller
+                   : callVisible() && activeCall ? "Call connected\n" + caller
+                                                 : modal,
+                   callVisible() && incomingCall ? "↲ Answer   N Decline"
+                   : callVisible() && activeCall ? "               N End call"
+                   : modal.rfind("Save to your SMS room?", 0) == 0
+                       ? "↲ Save     N Delete"
+                       : "↲ Confirm  N Decline");
+    } else if (choosing) {
+        line(2, "Select a character");
+        for (size_t i = 0; i < symbols.size(); ++i) {
+            int x = (i % 2) * 15, y = 3 + i / 2;
+            hw.cell(x, y, 'a' + i);
+            hw.cell(x + 2, y, symbols[i]);
+        }
+    } else if (editing) {
+        line(2, editTitle);
+        auto focus   = editor.location(editor.cursor);
+        editTop      = focus.row >= height - 1 ? focus.row - height + 2 : 0;
+        size_t start = editor.rowStart(editTop);
+        for (int y = 0; y < height - 1; ++y) {
+            size_t end = editor.rowEnd(start);
+            for (size_t col = 0; col < width && start + col <= end; ++col) {
+                size_t index = start + col;
+                char32_t c   = index < end && editor.text[index] != '\n'
+                                 ? (secret ? '*' : editor.text[index])
+                                 : ' ';
+                hw.cell(col, 3 + y,
+                        c | (index == editor.cursor && editTop + y == focus.row ? inverse : 0));
+            }
+            if (end == start || (end == editor.text.size() && focus.row <= editTop + y)) {
+                break;
+            }
+            start = end;
+        }
+        line(footer, "⎈↲ save | ⎈⇦ exit", true);
+    } else if (view == View::Files) {
+        line(2, folder, true);
+        line(3, "↲ open  N new  E edit  ⇦ del");
+        for (size_t i = fileTop(); i < files.size() && i < fileTop() + fileRows;
+             ++i) {
+            line(4 + i - fileTop(), files[i], i == selected);
+        }
+        line(footer, files.size() > 1 ? scrollFooterText()+" | Q 🏠" : "Q 🏠", true);
+    } else {
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                int i      = y * width + x;
+                char32_t c = view == View::Reader
+                               ? (size_t(i) < reader.visible.size() ? reader.visible[i] : ' ')
+                               : page.cell(x, y);
+                hw.cell(x, y + 2, c);
+            }
+        }
+        line(footer,
+             request && !request->detached && (job == Job::Page || job == Job::Login)
+                 ? (request->cellular ? "Connecting over cellular..."
+                                      : "Connecting over Wi-Fi...")
+             : view == View::Reader
+                 ? (reader.next || !reader.history.empty() ? scrollFooterText()+" | Q 🏠"
+                                                           : "Q 🏠")
+             : page.cells.size() > width * height ? scrollFooterText() + " | Q 🏠"
+                                                  : "Q 🏠",
+             true);
+    }
+    hw.display.endFrame();
 }
 } // namespace
 void setup() {
-  Serial.begin(115200);
-  if (psramFound())
-    heap_caps_malloc_extmem_enable(1024);
-  sdOK = hw.begin();
-  prefs.begin("communicator", false);
-  std::string ini, tra;
-  configured = disk::read("/device.ini", ini, 16384);
-  if (configured)
-    settings = disk::parse(ini);
-  if (disk::read("/device.ini.tra", tra, 16384))
-    translations = disk::parse(tra);
-  disk::read("/ca.pem", ca, 16384);
-  if (sdOK) {
-    SD.mkdir("/documents");
-    SD.mkdir("/incomming");
-    SD.mkdir("/outgoing");
-  }
-  if (std::string(prefs.getString("identity").c_str()) ==
-      get("endpoint") + "\n" + get("username"))
-    token = prefs.getString("token").c_str();
-  applySettings();
-  configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
-  device();
-  if (!configured)
-    say("Copy sd/ and ca.pem to card");
+    usbDrive::running  = esp_reset_reason() == ESP_RST_SW && usbDrive::nextBoot == usbDrive::bootTag;
+    usbDrive::nextBoot = 0;
+    if (usbDrive::running) {
+        hw.begin(false);
+        hw.display.beginFrame();
+        line(0, "USB drive", true);
+        line(3, "Connect USB to your computer.");
+        line(5, "Eject the card on the computer");
+        line(6, "before unplugging or resetting.");
+        hw.display.endFrame();
+        if (!usbDrive::begin()) {
+            hw.display.beginFrame();
+            line(0, "USB drive", true);
+            line(3, "USB or SD setup failed.");
+            line(5, "Press Enter to return.");
+            hw.display.endFrame();
+            usbDrive::ejected.store(true);
+        }
+        return;
+    }
+    Serial.begin(115200);
+    if (psramFound()) {
+        heap_caps_malloc_extmem_enable(1024);
+    }
+    sdOK = hw.begin();
+    prefs.begin("communicator", false);
+    std::string ini, tra;
+    configured = disk::read("/device.ini", ini, 16384);
+    if (configured) {
+        settings = disk::parse(ini);
+    }
+    settings.erase(std::remove_if(settings.begin(), settings.end(),
+                                  [](const disk::Setting& item) {
+                                      return item.key.substr(0,
+                                                             item.key.find("__"))
+                                          == "sms_room";
+                                  }),
+                   settings.end());
+    if (configured && std::none_of(settings.begin(), settings.end(), [](const auto& item) {
+            return item.group == "network" && item.key == "apn";
+        })) {
+        auto end = std::find_if(settings.begin(), settings.end(),
+                                [](const auto& item) { return item.group != "network"; });
+        settings.insert(end, { "network", "apn", "" });
+    }
+    if (disk::read("/device.ini.tra", tra, 16384)) {
+        translations = disk::parse(tra);
+    }
+    if (configured && std::none_of(settings.begin(), settings.end(), [](const auto& row) {
+            return row.key == "show_passwords__bool";
+        })) {
+        settings.push_back({ "device", "show_passwords__bool", "0" });
+    }
+    if (configured) {
+        const disk::Ini defaults = {
+            { "network",     "poll_seconds__int_1_86400", "15" },
+            {  "device",   "keyboard_seconds__int_0_600", "10" },
+            {  "device", "frontlight_percent__int_0_100", "31" },
+            {  "device",   "keyboard_percent__int_0_100", "31" },
+            {  "device",       "view_refresh_only__bool",  "1" },
+        };
+        for (const auto& option : defaults) {
+            if (std::none_of(settings.begin(), settings.end(), [&](const auto& row) { return row.key == option.key; })) {
+                auto pos = std::find_if(settings.rbegin(), settings.rend(), [&](const auto& row) { return row.group == option.group; });
+                settings.insert(pos == settings.rend() ? settings.end() : pos.base(), option);
+            }
+        }
+    }
+    auto savedMode = prefs.getUChar("mode", 0);
+    if (savedMode <= uint8_t(Mode::Quiet)) {
+        mode = static_cast<Mode>(savedMode);
+    }
+    if (sdOK) {
+        SD.mkdir("/documents");
+        SD.mkdir("/incomming");
+        SD.mkdir("/outgoing");
+    }
+    if (std::string(prefs.getString("identity").c_str()) == get("endpoint") + "\n" + get("username")) {
+        token = prefs.getString("token").c_str();
+    }
+    applySettings();
+    configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
+    device();
+    if (!configured) {
+        say("Copy sd/ and ca.pem to card");
+    }
 }
 void loop() {
-  uint32_t now = millis();
-  hw.modem.poll();
-  CallEvent event;
-  while (hw.modem.pollCallEvent(event)) {
-    caller = event.phone;
-    incomingCall = event.type == CallEventType::Incoming;
-    activeCall = event.type == CallEventType::Connected;
-    if (incomingCall || activeCall)
-      stopMusic();
-    else
-      say("Call ended " + event.reason);
-    dirty = true;
-  }
-  SmsFailure failure;
-  if (hw.modem.pollSendFailure(failure))
-    say("SMS failed " + failure.reason);
-  music.output.full = false;
-  if (music.decoder && !music.decoder->loop()) {
-    stopMusic();
-    ++track;
-    play();
-  }
-  board::KeyEvent k;
-  for (int i = 0; i < 12 && hw.keys.next(k); ++i)
-    if (k.pressed)
-      key(keyboard.press(k.code));
-  board::cst66xx::Report report;
-  ui::Input in;
-  if (hw.touch.poll(report) && hw.decoder.decode(report, in))
-    touchInput(in);
-  complete();
-  if (now - lastStats >= 5000) {
-    lastStats = now;
-    uint16_t level, current;
-    int minute = time(nullptr) / 60;
-    if (minute != lastMinute) {
-      dirty = true;
-      lastMinute = minute;
+    if (usbDrive::running) {
+        static bool showedExit      = false;
+        static bool readyOnLastLoop = false;
+        bool ready                  = usbDrive::ejected.load();
+        if (ready && !showedExit) {
+            if (usbDrive::sectors && usbDrive::deviceReady) {
+                hw.display.beginFrame();
+                line(0, "USB drive", true);
+                line(3, "SD card ejected.");
+                line(5, "Press Enter to return.");
+                hw.display.endFrame();
+            }
+            showedExit = true;
+        }
+        board::KeyEvent event;
+        while (hw.keys.next(event)) {
+            if (ready && readyOnLastLoop && event.pressed && keyboard.press(event.code) == '\r') {
+                ESP.restart();
+            }
+        }
+        readyOnLastLoop = ready;
+        delay(20);
+        return;
     }
-    if (hw.bus.readRegister16(board::i2c::kFuelGauge, 0x0c, current)) {
-      bool state = int16_t(current) > 0;
-      if (state != charging) {
-        charging = state;
+    uint32_t now = millis();
+    if (!request || !request->cellular || !request->started) {
+        if (restartModem && hw.modem.state() == ModemState::Off) {
+            restartModem = false;
+            hw.modem.begin();
+        }
+        hw.modem.poll();
+    }
+    if (time(nullptr) < 1672531200) {
+        at::NetworkTime stamp;
+        if (hw.modem.networkTime(stamp)) {
+            timeval utc { (time_t)stamp.epochUtc, 0 };
+            settimeofday(&utc, nullptr);
+        }
+    }
+    dispatchRequest();
+    CallEvent event;
+    while (hw.modem.pollCallEvent(event)) {
+        if (event.type == CallEventType::Incoming || (!incomingCall && !activeCall) || (event.type != CallEventType::Incoming && event.type != CallEventType::Connected)) {
+            callMinimized = false;
+        }
+        caller       = event.phone;
+        incomingCall = event.type == CallEventType::Incoming;
+        activeCall   = event.type == CallEventType::Connected;
+        if (incomingCall) {
+            if (audioUse != AudioUse::Ringtone || !music.decoder) {
+                if (!startAlert(AudioUse::Ringtone)) {
+            stopMusic();
+                    hw.transport.restoreCallAudio();
+                }
+            }
+        } else if (activeCall) {
+            stopMusic();
+            audioUse = AudioUse::Playlist;
+            hw.transport.restoreCallAudio();
+        } else {
+            stopRing();
+            say(event.reason);
+        }
         dirty = true;
-      }
     }
+    SmsFailure failure;
+    if (hw.modem.pollSendFailure(failure)) {
+        say("SMS failed " + failure.reason);
+    }
+    music.output.full = false;
+    if (notificationPending && !incomingCall && !activeCall && hw.modem.state() != ModemState::Dialing && hw.modem.state() != ModemState::RingingIn && hw.modem.state() != ModemState::InCall) {
+        notificationPending = false;
+        startAlert(AudioUse::Notification);
+    }
+    if (music.decoder && !music.decoder->loop()) {
+        auto finished = audioUse;
+        stopMusic();
+        audioUse = AudioUse::Playlist;
+        if (finished == AudioUse::Playlist) {
+        ++track;
+        play();
+        } else if (finished == AudioUse::Ringtone && incomingCall) {
+            if (!startAlert(AudioUse::Ringtone)) {
+                hw.transport.restoreCallAudio();
+            }
+        }
+    }
+    if (resumePlaylist && !music.decoder && !incomingCall && !activeCall && hw.modem.state() != ModemState::Dialing) {
+        resumePlaylist = false;
+        play();
+    }
+    board::KeyEvent k;
+    for (int i = 0; i < 12 && hw.keys.next(k); ++i) {
+        if (k.pressed) {
+            key(keyboard.press(k.code));
+        }
+    }
+    board::cst66xx::Report report;
+    ui::Input in;
+    if (hw.touch.poll(report)) {
+        if ((report.hasPosition && report.down) || (report.checksumOk && report.keyPressed)) {
+            activity();
+        }
+        if (hw.decoder.decode(report, in)) {
+            touchInput(in);
+        }
+    }
+    complete();
+    now = millis();
+    updateLights(now);
+    if (now - lastStats >= 5000) {
+        lastStats = now;
+        uint16_t level, current;
+        int minute = time(nullptr) / 60;
+        if (minute != lastMinute) {
+            dirty      = true;
+            lastMinute = minute;
+        }
+        if (hw.bus.readRegister16(board::i2c::kFuelGauge, 0x0c, current)) {
+            bool state = int16_t(current) > 0;
+            if (state != charging) {
+                charging = state;
+                dirty    = true;
+            }
+        }
 
-    if (hw.bus.readRegister16(board::i2c::kFuelGauge, 0x2c, level) &&
-        level <= 100 && battery != level) {
-      battery = level;
-      dirty = true;
+        if (hw.bus.readRegister16(board::i2c::kFuelGauge, 0x2c, level) && level <= 100 && battery != level) {
+            battery = level;
+            dirty   = true;
+        }
+        bool online = networkReady();
+        if (mode == Mode::Normal && autoOpen && online && !request && configured && !get("username").empty() && time(nullptr) > 1672531200 && view == View::Device && !lastInput && !kbdLocked && modal.empty()) {
+            webHome();
+        }
+        if (online != wasOnline) {
+            wasOnline = online;
+            dirty     = true;
+        }
     }
-    bool online = WiFi.status() == WL_CONNECTED;
-    if (autoOpen && online && !request && configured &&
-        !get("username").empty() && time(nullptr) > 1672531200 && !ca.empty() &&
-        view == View::Device && !lastInput && !locked && modal.empty())
-      webHome();
-    if (online != wasOnline) {
-      wasOnline = online;
-      dirty = true;
+    if (now - lastQueue >= 5000) {
+        lastQueue = now;
+        inbox();
+        queues();
     }
-    if (now - lastInput >
-        uint32_t(atoi(get("backlight_seconds").c_str())) * 1000)
-      digitalWrite(board::pin::kFrontlight, LOW);
-  }
-  if (now - lastQueue >= 5000) {
-    lastQueue = now;
-    inbox();
-    queues();
-  }
-  if (!request && !token.empty() && !userId.empty() &&
-      WiFi.status() == WL_CONNECTED && now - lastPoll >= 15000) {
-    lastPoll = now;
-    startRequest(Job::Poll, {{"user_id", userId}, {"revision", revision}});
-  }
-  if (dirty)
-    draw();
-  delay(2);
+    if (mode == Mode::Normal && !request && !token.empty() && !userId.empty() && networkReady() && now - lastPoll >= pollInterval) {
+        lastPoll = now;
+        startRequest(Job::Poll, {
+                                    {  "user_id",   userId },
+                                    { "revision", revision }
+        });
+    }
+    if (dirty) {
+        draw();
+    }
+    const ModemState modemState = hw.modem.state();
+    const bool modemIdle        = modemState == ModemState::Off || modemState == ModemState::Ready || modemState == ModemState::Error;
+    setIdleClock(millis() - lastInput >= idleClockDelayMs && modemIdle && !incomingCall && !activeCall && !music.decoder && !request);
+    delay(2);
 }

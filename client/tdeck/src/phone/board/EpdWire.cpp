@@ -27,8 +27,10 @@ void EpdWire::command(uint8_t code) {
   gpio_.write(pin::kDisplayCs, true);
 }
 
-void EpdWire::data(const uint8_t* bytes, size_t len) {
-  if (len == 0) return;
+void EpdWire::data(const uint8_t *bytes, size_t len) {
+  if (len == 0) {
+    return;
+  }
   gpio_.write(pin::kDisplayDc, true);
   gpio_.write(pin::kDisplayCs, false);
   spi_.write(bytes, len);
@@ -37,10 +39,12 @@ void EpdWire::data(const uint8_t* bytes, size_t len) {
 
 bool EpdWire::waitIdle(uint32_t timeoutMs, bool busyIsHigh) {
   for (uint32_t waited = 0; waited < timeoutMs; ++waited) {
-    if (gpio_.read(pin::kDisplayBusy) != busyIsHigh) return true;
+    if (gpio_.read(pin::kDisplayBusy) != busyIsHigh) {
+      return true;
+    }
     delay_.delayMs(1);
   }
   return gpio_.read(pin::kDisplayBusy) != busyIsHigh;
 }
 
-}  // namespace board
+} // namespace board

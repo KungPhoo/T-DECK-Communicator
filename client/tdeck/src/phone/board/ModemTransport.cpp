@@ -11,13 +11,14 @@ void ModemTransport::begin() {
   gpio_.write(pin::kModemDtr, false);
 }
 
-void ModemTransport::write(const char* data, size_t len) {
-  // A port that takes less than it was given is waited for: a command cut short is a command that fails
-  // in an unpredictable way.
+void ModemTransport::write(const char *data, size_t len) {
+  // A port that takes less than it was given is waited for: a command cut short
+  // is a command that fails in an unpredictable way.
   size_t done = 0;
   int stalled = 0;
   while (done < len && stalled < 3) {
-    const size_t n = uart_.write(reinterpret_cast<const uint8_t*>(data) + done, len - done);
+    const size_t n =
+        uart_.write(reinterpret_cast<const uint8_t *>(data) + done, len - done);
     if (n == 0) {
       ++stalled;
       delay_.delayMs(1);
@@ -26,14 +27,21 @@ void ModemTransport::write(const char* data, size_t len) {
       done += n;
     }
   }
-  if (done < len) log_.log("Modem: the serial port took " + std::to_string(done) + " of " + std::to_string(len) + " bytes");
+  if (done < len) {
+    log_.log("Modem: the serial port took " + std::to_string(done) + " of " +
+             std::to_string(len) + " bytes");
+  }
 }
 
-void ModemTransport::expanderLeg(uint8_t leg, bool high, const char* what) {
-  if (!expander_.set(leg, high)) log_.log(std::string("Modem: the expander refused to switch ") + what);
+void ModemTransport::expanderLeg(uint8_t leg, bool high, const char *what) {
+  if (!expander_.set(leg, high)) {
+    log_.log(std::string("Modem: the expander refused to switch ") + what);
+  }
 }
 
-void ModemTransport::power(bool on) { expanderLeg(leg::kModemPower, on, on ? "the supply on" : "the supply off"); }
+void ModemTransport::power(bool on) {
+  expanderLeg(leg::kModemPower, on, on ? "the supply on" : "the supply off");
+}
 
 void ModemTransport::pwrkeyPulse() {
   expanderLeg(leg::kModemPowerKey, true, "the power key high");
@@ -43,10 +51,17 @@ void ModemTransport::pwrkeyPulse() {
   expanderLeg(leg::kModemPowerKey, true, "the power key high again");
 }
 
+void ModemTransport::muteCalls(bool mute) {
+  muted_ = mute;
+  if (callAudio_) {
+    setAudioToModem(true);
+  }
+}
 void ModemTransport::setAudioToModem(bool on) {
+  callAudio_ = on;
   if (on) {
     expanderLeg(leg::kAudioSelect, true, "the sound to the modem");
-    expanderLeg(leg::kAmplifier, true, "the amplifier on");
+    expanderLeg(leg::kAmplifier, !muted_, "call speaker");
   } else {
     expanderLeg(leg::kAmplifier, false, "the amplifier off");
     expanderLeg(leg::kAudioSelect, false, "the sound to the codec");
@@ -55,4 +70,4 @@ void ModemTransport::setAudioToModem(bool on) {
 
 void ModemTransport::setDtr(bool high) { gpio_.write(pin::kModemDtr, high); }
 
-}  // namespace board
+} // namespace board

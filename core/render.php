@@ -1,12 +1,4 @@
 <?php
-function node(string $type, mixed $value): void { $GLOBALS['nodes'][] = [$type,$value]; }
-function group($title){node('group',tr($title));} // ends an open group, starts a new one
-function p($text){node('p',$text);}
-function hr(){node('hr','');}
-function br(){node('br','');}
-function li($text){node('li',$text);}
-function pre($text){node('pre',$text);}
-function table($rows){node('table',$rows);}
 function b($text){return ['bold'=>(string)$text];}
 function href($url,$displayText){
     if(is_string($url) && preg_match('/^(?:tel|sms):\+?[0-9*#-]{1,32}$/D', $url)){
@@ -19,11 +11,19 @@ function href($url,$displayText){
     }
     return ['route'=>$url,'label'=>$displayText];
 }
-function nav($label,array $params){li(href($params,$label));}
+
+function li($text){node('li',$text);}
+
+function node(string $type, mixed $value): void { $GLOBALS['nodes'][] = [$type,$value]; }
+function group($title){node('group',tr($title));} // ends an open group, starts a new one
+function p($text){node('p',$text);}
+function hr(){node('hr','');}
+function br(){node('br','');}
+function pre($text){node('pre',$text);}
+function table($rows){node('table',$rows);}
 function control($type,$name,$label,$default=''){node('input',compact('type','name','label','default'));}
-function line_input($name,$label,$default='',?string $submitOp=null){
+function line_input($name,$label,$default=''){
     $input=['type'=>'text','name'=>$name,'label'=>tr($label),'default'=>$default];
-    if($submitOp!==null)$input['submit_op']=$submitOp;
     node('input',$input);
 }
 function text_input($name,$label,$default=''){control('textarea',$name,tr($label),$default);}
@@ -34,6 +34,8 @@ function time_input($name,$label,$default=''){control('time',$name,tr($label),$d
 function hidden_input($name,$value){control('hidden',$name,'',$value);}
 function action($name,$label){node('action',href(['op'=>$name],tr($label)));}
 function esc($s){return htmlspecialchars((string)$s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
+function nav($label,array $params){node('action',href($params,$label));}
+
 function inline_html($s): string {
     if (!is_array($s)) return nl2br(esc($s));
     if (isset($s['device_uri'])) return '<a href="'.esc($s['device_uri']).'">'.esc($s['label']).'</a>';
@@ -87,13 +89,22 @@ function native_command(string $id, string ...$fields): void {
     echo $id, "\x1D";
 }
 
+
+function nativeBold($str){
+    $bstr='░';
+    foreach (mb_str_split($str) as $char) {
+        $bstr=$bstr.$char.'░';
+    }
+    return $bstr;
+}
+
 function native_inline($value): void {
     if (is_array($value) && isset($value['device_uri'])) {
         native_command('a', $value['device_uri'], $value['label']);
     } elseif (is_array($value) && isset($value['route'])) {
         native_command('a', http_build_query($value['route']), $value['label']);
     } else {
-        native_command('T', is_array($value) ? $value['bold'] : (string)$value);
+        native_command('T', is_array($value) ? nativeBold($value['bold']) : (string)$value);
     }
 }
 
@@ -117,10 +128,6 @@ function render_native(array $nodes, int $width, int $height): void {
             $default = $v['type'] === 'checkbox' ? ($v['default'] ? '1' : '0') : $v['default'];
             native_command($inputs[$v['type']], $v['label'], $v['name'], (string)$default);
             native_command('n');
-            if (isset($v['submit_op'])) {
-                native_inline(href(['op'=>$v['submit_op']], $v['label']));
-                native_command('n');
-            }
             break;
         case 'table':
             foreach ($v as $row) {

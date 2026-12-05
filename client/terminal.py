@@ -74,6 +74,9 @@ ARITY = {'T': 1, 'i': 3, 'I': 3, 'b': 3, 'd': 3, 't': 3,
 
 
 def commands(data):
+    with open("rawdata.txt", "w") as text_file:
+        print(data, file=text_file)
+
     records = data.decode('utf-8').split('\x1d')
     if records.pop():
         raise ValueError('Incomplete native command')

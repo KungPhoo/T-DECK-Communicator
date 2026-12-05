@@ -110,6 +110,19 @@ function portal(string $op): void {
         demand($m && can_delete($origin,$m),'Message deletion unavailable.',403);
         query("DELETE FROM favorites WHERE target_type='message' AND target_id=?",[$mid]);
         query('DELETE FROM messages WHERE id=?',[$mid]);$m=null;$mid=0;break;
+    case 'sms_import':
+        demand(!$mid && $room['app']==='sms' && $room['role']==='owner'
+            && $view===room_for($userId,'sms'),'Open your negotiated SMS room.',403);
+        $receipt=field('sms_receipt',32);
+        demand((bool)preg_match('/^[a-f0-9]{32}$/D',$receipt),'Invalid SMS receipt.');
+        $key='sms_'.$receipt;
+        if(setting($userId,$key,'')===''){
+            post_message($ctx,$userId,field('title',200),field('body',32000,false));
+            set_setting($userId,$key,(string)$view);
+        }
+        // A retry can also acknowledge an import committed by the previous firmware.
+        hidden_input('sms_ack',$receipt);
+        break;
     case 'send':
         demand(!$m && (!isset(apps()[$room['app']]) || !function_exists('apps\\'.$room['app'].'\\renderRoomHeader')),'Use the room controls.');
         $receipt=field('sms_receipt',32,false);
@@ -141,15 +154,34 @@ function portal(string $op): void {
         emit_event($ctx,['type'=>'action','trigger'=>$op,'id'=>$mid,'message_id'=>$mid]);
     }
     $room=room_access($view);$ctx=context($m?$origin:$room,$view);
-    if(($_POST['native_layout']??'')==='grid1')hidden_input('sms_receipts','1');
+    if(($_POST['native_layout']??'')==='grid1'){
+        hidden_input('sms_receipts','1');
+        $smsRoom=room_for($userId,'sms');
+        if($smsRoom>0){
+            hidden_input('device_sms_room',(string)$smsRoom);
+        }
+    }
     hidden_input('room_id',$view);
     if($mid)hidden_input('message_id',$mid);
-    p(b($username.' · '.local_time(gmdate('Y-m-d H:i:s'))));
-    room_link(tr('Home'),room_for($userId,'home'));
-    room_link(tr('Back'),$m?$view:room_for($userId,'home'));
+
+    // =================================
+    // web-statusbar
+    global $native;
+    if(!$native){
+        p(b($username.' · '.local_time(gmdate('Y-m-d H:i:s'))));
+        room_link(tr('Home'),room_for($userId,'home'));
+    }
+    room_link(tr('🔙'),$m?$view:room_for($userId,'home'));
+
     $starred=scalar('SELECT 1 FROM favorites WHERE user_id=? AND target_type=? AND target_id=?',[$userId,$mid?'message':'room',$mid?:$view]);
-    action('star',$starred?'★ Remove favorite':'☆ Add favorite');
-    action('notifications','Check notifications');action('logout','Sign out');
+    action('star',$starred?'★':'☆');
+    action('notifications','⏰ Notifications');
+
+    if(!$native){
+        action('logout','🚪Sign Out');
+    }
+    // =================================
+
     if($op==='edit_form'){group('Edit message');line_input('title','Title',$m['title']);text_input('body','Message',$m['text']);action('edit','Save changes');}
     elseif($op==='invite_form'){group('Invite a member');line_input('peer','Username');action('invite','Invite');}
     elseif($op==='delete_room_form' || $op==='delete_message_form'){group('Confirm deletion');action($mid?'delete_message':'delete_room','Confirm delete');}

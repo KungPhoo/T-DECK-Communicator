@@ -4,7 +4,7 @@ Communicator runs private conversations and server-side apps on ordinary PHP hos
 
 ## Install
 
-1. Extract this directory outside the public document root. Point the site's HTTPS document root at **public/**. Only **public/index.php** should be web-accessible.
+1. Extract this directory outside the public document root. Point the site's HTTPS document root at **public/**. Serve **index.php** and **poll.php** from that public directory. The native client posts to both.
 2. Enable PHP 8.3 or newer, PDO MySQL and mbstring. Use MySQL 5.7 or newer and an empty utf8mb4 database. Give the setup account table creation privileges. If the database does not yet exist, it also needs database creation privileges. Forward the Authorization header to PHP. Configure the web server to set HTTPS after verified TLS termination.
 3. As the hosting account, create the private directory alongside public/. Its contents must be writable by the PHP worker. For a different location, set the server environment variable COMMUNICATOR_PRIVATE to an absolute directory outside the web root.
 

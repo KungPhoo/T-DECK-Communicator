@@ -167,7 +167,7 @@ Example: `⛾▒2026-12-06▒▒▒▒▒▒`
 Checkbox characters are `☑☒`. Example `⛾☑ Mute`.
 
 ##### Buttons
-Buttons render `◀⛾Add Event▶`.
+Buttons render `▐⛾Add Event▌`.
 They only occupy the required width.
 Excessive text gets truncated.
 
@@ -330,7 +330,13 @@ The default UI elements are used for displaying and editing.
 - Toggle Microphone
 - Mute/Unmute
 - Confirm before submit
+- Communicator status polling interval [sec]
 
+
+### Modes
+- Normal (as in settings)
+- Bedtime mode (disable all networks)
+- Do not disturb (mute call and SMS. Don't poll communicator)
 
 
 ### File Browser
@@ -359,6 +365,17 @@ The text is simply rendered in a text area.
 The current byte offset is stored in a cache file, so next time the file
 opens at the same viewing position.
 Only read the visible part of the file into ram.
+
+### USB drive
+Shares the entire SD card, including settings and credentials, as a writable
+USB flash drive.
+The MAX restarts into storage mode and pauses normal apps, calls and
+networking. Connect the USB-C data cable, copy files and use the
+computer's Eject or Safely Remove command.
+When the MAX shows **SD card ejected**, press Enter to restart
+Communicator and reload the card. If the computer has finished ejecting
+but the MAX still shows the sharing screen, unplug USB and press the
+hardware Reset button. Keep the existing FAT32 format.
 
 # Keyboard
 

@@ -97,7 +97,11 @@ try{
 }catch(Throwable $e){
     if(isset($config)){try{if(db()->inTransaction())db()->rollBack();}catch(Throwable){}}
     $known=$e instanceof RequestError;
+    
+    ini_set("display_errors", 0);
     http_response_code($known?$e->getCode():500);
+    ini_set("display_errors", 1);
+
     if(!$known)error_log('Communicator: '.get_class($e).' at '.basename($e->getFile()).':'.$e->getLine());
     $nodes=[];group('Request failed');p($known?$e->getMessage():tr('Server error. Check the server log and database configuration.'));
     if(isset($session,$token) && $session['mode']==='browser'){hidden_input('session',$token);hidden_input('csrf',$session['csrf']);action('open','Home');}

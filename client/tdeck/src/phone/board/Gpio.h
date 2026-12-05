@@ -1,7 +1,8 @@
 #pragma once
 
-// The seam to the processor's own pins: a level out, a level in. Pin numbers are those of board/PinMap.h.
-// The expander's legs are not reached through this, but through board/Xl9555.h.
+// The seam to the processor's own pins: a level out, a level in. Pin numbers
+// are those of board/PinMap.h. The expander's legs are not reached through
+// this, but through board/Xl9555.h.
 
 #include <cstdint>
 
