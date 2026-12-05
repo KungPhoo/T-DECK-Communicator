@@ -10,5 +10,7 @@
 class SpiPort {
 public:
   virtual ~SpiPort() = default;
+  virtual void beginTransaction()                     = 0;
+  virtual void endTransaction()                       = 0;
   virtual void write(const uint8_t *data, size_t len) = 0;
 };

@@ -48,9 +48,6 @@ public:
   bool begin();
   void onViewChange(bool viewsOnly) {
       controller_.setViewsOnly(viewsOnly);
-      if (viewsOnly) {
-          controller_.invalidate();
-      }
   }
   bool configured() const { return configured_; }
   const ui::RefreshController::Stats &stats() const {

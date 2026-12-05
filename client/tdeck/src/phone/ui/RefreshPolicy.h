@@ -11,10 +11,7 @@
 //   * A changed picture gets a partial refresh, and every `fullEvery`-th change
 //   a full one,
 //     so that ghosts do not pile up.
-//   * A picture that stays unchanged for `maxStaticMs` gets a full refresh
-//   anyway: a panel
-//     that shows the same image for hours loses contrast, and the refresh
-//     restores it. After that the next one is due after another `maxStaticMs`.
+//   * After maxStaticMs the next changed picture gets a full refresh.
 //
 // Time is a free-running millisecond counter; wrapping around is handled.
 

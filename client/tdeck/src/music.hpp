@@ -4,6 +4,7 @@
 #include <AudioGeneratorWAV.h>
 #include <esp_codec.h>
 #include <memory>
+#include <atomic>
 class MusicOutput : public AudioOutput {
     EspCodec codec;
     bool initialized = false, running = false;
@@ -20,8 +21,6 @@ public:
         used = 0;
     }
 
-private:
-public:
     bool begin() override {
         if (!initialized) {
             codec.setPins(38, 39, 18, 40, 17);
@@ -69,6 +68,23 @@ struct Music {
     MusicOutput output;
     std::unique_ptr<AudioGenerator> decoder;
     AudioFileSourceSD source;
+    std::atomic<bool> stopping { false };
+    std::atomic<bool> workerDone { true };
+
+    bool finished() const { return decoder && workerDone.load(); }
+
+    static void pump(void* arg) {
+        auto& music = *static_cast<Music*>(arg);
+        while (!music.stopping.load()) {
+            music.output.full = false;
+            if (!music.decoder->loop()) {
+                break;
+            }
+        }
+        music.workerDone.store(true);
+        vTaskDelete(nullptr);
+    }
+
     bool start(const std::string& path, bool mp3) {
         stop();
         if (!source.open(path.c_str())) {
@@ -77,12 +93,21 @@ struct Music {
         decoder.reset(mp3 ? static_cast<AudioGenerator*>(new AudioGeneratorMP3)
                           : new AudioGeneratorWAV);
         if (decoder->begin(&source, &output)) {
-            return true;
+            stopping.store(false);
+            workerDone.store(false);
+            if (xTaskCreate(pump, "tdeck-audio", 8192, this, 2, nullptr) == pdPASS) {
+                return true;
+            }
+            workerDone.store(true);
         }
         stop();
         return false;
     }
     void stop() {
+        stopping.store(true);
+        while (!workerDone.load()) {
+            vTaskDelay(1);
+        }
         if (decoder) {
             decoder->stop();
             decoder.reset();
