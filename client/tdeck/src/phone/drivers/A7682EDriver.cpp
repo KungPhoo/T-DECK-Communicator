@@ -500,14 +500,23 @@ void A7682EDriver::finishJob(bool ok) {
     break;
 
   case Job::Sleep:
-    if (ok) {
-      transport_.setDtr(true); // high: the modem may sleep
-      asleep_ = true;
-      log("Modem: sleeping");
-    }
+      if (ok && !wakePending_ && !shuttingDown_) {
+          transport_.setDtr(true); // high: the modem may sleep
+          asleep_ = true;
+          log("Modem: sleeping");
+      } else {
+          wakePending_ = false;
+      }
     break;
 
   case Job::Wake:
+      wakePending_ = false;
+      if (!ok && !shutdownPending_) {
+          // Do not hand a silent UART to a packet request. Re-arm DTR sleep;
+          // pending application work can request a fresh handshake.
+          transport_.setDtr(true);
+          break;
+      }
     asleep_ = false;
     nextSignal_.set(
         now, 0); // after waking, ask for the network and the operator again
@@ -1292,7 +1301,7 @@ void A7682EDriver::step(const char *line, at::LineType type) {
       return;
     }
     if (answered) {
-      finishJob(true);
+        finishJob(type == at::LineType::Ok);
     }
     return;
 
@@ -1407,9 +1416,10 @@ void A7682EDriver::onLine(const char *line) {
       smsOnly_ = r.smsOnly();
       roaming_ = r.roaming();
       if (!registered_) {
-        operator_
-            .clear(); // no network, no operator: the old name would be wrong
-        imsKnown_ = false;
+          wake();
+          operator_
+              .clear(); // no network, no operator: the old name would be wrong
+          imsKnown_ = false;
       }
     }
     return;
@@ -1521,6 +1531,10 @@ void A7682EDriver::pickNextJob() {
   }
   const uint32_t now = transport_.now();
   if (shutdownPending_) {
+      if (asleep_) {
+          startJob(Job::Wake);
+          return;
+      }
     shutdownPending_ = false;
     startJob(Job::Shutdown);
     return;
@@ -2136,16 +2150,16 @@ bool A7682EDriver::wantsSomething() const {
 }
 
 void A7682EDriver::sleep() {
-  if (asleep_ || state_ != ModemState::Ready || shuttingDown_) {
-    return;
-  }
+    if (asleep_ || !registered_ || state_ != ModemState::Ready || shuttingDown_) {
+        return;
+    }
   sleepPending_ = true;
 }
 
 void A7682EDriver::wake() {
   sleepPending_ = false;
-  if (asleep_) {
-    wakePending_ = true;
+  if (asleep_ || job_ == Job::Sleep) {
+      wakePending_ = true;
   }
 }
 

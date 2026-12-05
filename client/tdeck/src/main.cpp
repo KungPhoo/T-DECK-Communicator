@@ -13,6 +13,8 @@
 #include <Preferences.h>
 #include <WiFi.h>
 #include <cmath>
+#include <driver/gpio.h>
+#include <esp_sleep.h>
 #include <esp_heap_caps.h>
 #include <mbedtls/x509_crt.h>
 #include <time.h>
@@ -233,7 +235,42 @@ unsigned settingNumber(const char* name, unsigned fallback, unsigned minimum, un
     }
     return unsigned(parsed);
 }
+bool always80MHz         = false;
+bool radiosPaused        = false;
+bool waitingForWifi      = false;
+uint32_t wifiWindowStart = 0;
+bool wifiWindowFailed    = false;
+uint32_t modemActivity   = 0;
+
+void configureWifi(bool on) {
+    if (!on) {
+        WiFi.mode(WIFI_OFF);
+        return;
+    }
+    WiFi.persistent(false);
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
+    if (!get("ssid").empty()) {
+        WiFi.begin(get("ssid").c_str(), get("wifi_password").c_str());
+    }
+}
+
+void configureBluetooth(bool on) {
+    if (btOn == on) {
+        return;
+    }
+    btOn = on;
+    if (on) {
+        BLEDevice::init("Communicator");
+    } else {
+        BLEDevice::deinit(false);
+    }
+}
+
+void setIdleClock(bool idle);
 void applySettings() {
+    always80MHz = enabled("always_80_mhz");
+    setIdleClock(false);
     lightDuration    = settingNumber("backlight_seconds", 15, 0, 600) * 1000;
     keyboardDuration = settingNumber("keyboard_seconds", 10, 0, 600) * 1000;
     frontDuty        = (settingNumber("frontlight_percent", 31, 0, 100) * 255 + 50) / 100;
@@ -245,16 +282,7 @@ void applySettings() {
         stopMusic();
     }
     keyboard.german = get("language") == "de";
-    if ((radiosAllowed() && enabled("wifi"))) {
-        WiFi.persistent(false);
-        WiFi.mode(WIFI_STA);
-        WiFi.setAutoReconnect(true);
-        if (!get("ssid").empty()) {
-            WiFi.begin(get("ssid").c_str(), get("wifi_password").c_str());
-        }
-    } else {
-        WiFi.mode(WIFI_OFF);
-    }
+    configureWifi(!radiosPaused && radiosAllowed() && enabled("wifi"));
     if (radiosAllowed() && enabled("cellular")) {
         restartModem = hw.modem.shuttingDown();
         hw.modem.begin();
@@ -265,14 +293,7 @@ void applySettings() {
     hw.io.set(board::leg::kRadioPower, (radiosAllowed() && enabled("lora")));
     hw.io.set(board::leg::kGnssPower, (radiosAllowed() && enabled("gps")));
     hw.io.set(board::leg::kMotionRail, enabled("gyroscope"));
-    if (btOn != (radiosAllowed() && enabled("bluetooth"))) {
-        btOn = (radiosAllowed() && enabled("bluetooth"));
-        if (btOn) {
-            BLEDevice::init("Communicator");
-        } else {
-            BLEDevice::deinit(false);
-        }
-    }
+    configureBluetooth(!radiosPaused && radiosAllowed() && enabled("bluetooth"));
     hw.transport.muteCalls(quiet() || enabled("mute"));
     hw.modem.setMicrophone(enabled("microphone"));
     hw.modem.setCallVolume((quiet() || enabled("mute")) ? 0 : 4);
@@ -627,7 +648,7 @@ void setIdleClock(bool idle) {
     static uint32_t currentMHz   = getCpuFrequencyMhz();
     static uint32_t retryAt      = 0;
     static bool retryPending     = false;
-    const uint32_t targetMHz     = idle ? 80 : activeMHz;
+    const uint32_t targetMHz     = (always80MHz || idle) ? 80 : activeMHz;
     if (currentMHz == targetMHz || (retryPending && int32_t(millis() - retryAt) < 0)) {
         return;
     }
@@ -645,6 +666,7 @@ void dispatchRequest() {
         return;
     }
     if (request->cellular && !hw.modem.canLendSerial()) {
+        hw.modem.wake();
         if (!dataReady() || millis() - request->queuedAt > 15000) {
             request->reply.error = "Cellular data unavailable or modem busy";
             request->done.store(true);
@@ -1263,6 +1285,20 @@ void key(uint32_t c) {
             lightsActivated = flashing = false;
             updateLights(millis());
         } else {
+            hw.modem.wake();
+            if (radiosPaused) {
+                if (!waitingForWifi) {
+                    configureWifi(radiosAllowed() && enabled("wifi"));
+                }
+                configureBluetooth(radiosAllowed() && enabled("bluetooth"));
+                radiosPaused = waitingForWifi = wifiWindowFailed = false;
+            }
+            // Acknowledge a report left by a touch while the keyboard was locked.
+            board::cst66xx::Report stale;
+            ui::Input ignored;
+            if (hw.touch.poll(stale)) {
+                hw.decoder.decode(stale, ignored);
+            }
             activity();
         }
         dirty = true;
@@ -1604,23 +1640,26 @@ const char* barSymbol(int percent) {
 void draw() {
     dirty = false;
     hw.display.beginFrame();
-    time_t now = time(nullptr);
-    struct tm t { };
-    gmtime_r(&now, &t);
+    char clockText[8] { };
+    if (!kbdLocked) {
+        time_t now = time(nullptr);
+        struct tm t { };
+        gmtime_r(&now, &t);
+        strftime(clockText, sizeof(clockText), "%H:%M  ", &t);
+    }
 
     static Text statusText;
     char bar[80];
     snprintf(
         bar,
         sizeof(bar),
-        u8" %s 📶%s 📱%s 🔋%s%s  %02d:%02d  %s%s%s%s%s %s",
-        unread!=0 ? "🔔" : "",
+        u8" %s 📶%s 📱%s 🔋%s%s  %s%s%s%s%s%s %s",
+        unread != 0 ? "🔔" : "",
         barSymbol((WiFi.status() == WL_CONNECTED) ? std::clamp((abs(WiFi.RSSI()) + 100) / 10, 0, 5) * 20 : -1),
         barSymbol((int)hw.modem.signalBars() /*0..5*/ * 20),
         barSymbol(battery),
         charging ? u8"🔌" : " ",
-        t.tm_hour,
-        t.tm_min,
+        clockText,
         kbdLocked ? u8"🔒" : u8"🔓",
         keyboard.shift ? u8"⍙" : " ",
         keyboard.alt ? u8"⎇" : " ",
@@ -1726,6 +1765,11 @@ void setup() {
         heap_caps_malloc_extmem_enable(1024);
     }
     sdOK = hw.begin();
+    // Keep the board pull-ups and the modem DTR output in their active pin
+    // configurations while the ESP32's digital peripherals are sleeping.
+    for (auto pin : { board::pin::kKeyboardInterrupt, board::pin::kModemRing, board::pin::kModemDtr }) {
+        gpio_sleep_sel_dis(static_cast<gpio_num_t>(pin));
+    }
     prefs.begin("communicator", false);
     std::string ini, tra;
     configured = disk::read("/device.ini", ini, 16384);
@@ -1766,6 +1810,7 @@ void setup() {
             {  "device", "frontlight_percent__int_0_100", "31" },
             {  "device",   "keyboard_percent__int_0_100", "31" },
             {  "device",       "view_refresh_only__bool",  "1" },
+            {  "device",           "always_80_mhz__bool",  "0" },
         };
         for (const auto& option : defaults) {
             if (std::none_of(settings.begin(), settings.end(), [&](const auto& row) { return row.key == option.key; })) {
@@ -1796,6 +1841,86 @@ void setup() {
         say("Copy sd/ and ca.pem to card");
     }
 }
+// This Arduino build has no tickless power management. Stop the on-chip
+// radios before manual light sleep; the cellular modem stays registered.
+bool pollDue(uint32_t now) {
+    return mode == Mode::Normal && !token.empty() && !userId.empty() && (homePollPending || (pollInterval && now - lastPoll >= pollInterval));
+}
+
+bool pollTransportReady(uint32_t now) {
+    if (radiosPaused && enabled("wifi") && !get("ssid").empty()) {
+        if (wifiWindowFailed && now - wifiWindowStart < 30000) {
+            return dataReady();
+        }
+        if (!waitingForWifi) {
+            wifiWindowFailed = false;
+            configureWifi(true);
+            waitingForWifi  = true;
+            wifiWindowStart = now;
+            return false;
+        }
+        if (WiFi.status() != WL_CONNECTED || time(nullptr) <= 1672531200) {
+            if (now - wifiWindowStart < 10000) {
+                return false;
+            }
+            wifiWindowFailed = true;
+        }
+    }
+    return networkReady();
+}
+
+void lockedStandby(uint32_t now) {
+    static uint32_t lastSleepAttempt = 0;
+    static bool attempted            = false;
+    const auto state                 = hw.modem.state();
+    const bool busy                  = request || music.decoder || incomingCall || activeCall || hw.modem.hasPendingSms() || hw.modem.shuttingDown() || restartModem;
+    if (busy) {
+        return;
+    }
+    if (state == ModemState::Ready && !hw.modem.inRegisteredSleep() && (kbdLocked || now - lastInput >= idleClockDelayMs) && now - modemActivity >= 2000 && (!attempted || now - lastSleepAttempt >= 5000)) {
+        hw.modem.sleep();
+        attempted        = true;
+        lastSleepAttempt = now;
+    }
+    if (!kbdLocked || (state != ModemState::Off && state != ModemState::Error && !hw.modem.inRegisteredSleep())) {
+        return;
+    }
+    if (waitingForWifi && pollDue(now) && now - wifiWindowStart < 10000) {
+        return;
+    }
+    if (!radiosPaused || waitingForWifi || WiFi.getMode() != WIFI_OFF) {
+        configureWifi(false);
+        configureBluetooth(false);
+        radiosPaused   = true;
+        waitingForWifi = false;
+    }
+    if (WiFi.getMode() != WIFI_OFF || btOn) {
+        return;
+    }
+    const auto keyPin    = static_cast<gpio_num_t>(board::pin::kKeyboardInterrupt);
+    const auto ringPin   = static_cast<gpio_num_t>(board::pin::kModemRing);
+    const bool watchRing = state == ModemState::Ready;
+    if (!digitalRead(keyPin) || (watchRing && (!digitalRead(ringPin) || Serial1.available()))) {
+        return;
+    }
+    uint32_t nap = 5000;
+    if (mode == Mode::Normal && !token.empty() && !userId.empty() && pollInterval && now - lastPoll < pollInterval) {
+        nap = std::min(nap, pollInterval - (now - lastPoll));
+    }
+    if (gpio_wakeup_enable(keyPin, GPIO_INTR_LOW_LEVEL) == ESP_OK && (!watchRing || gpio_wakeup_enable(ringPin, GPIO_INTR_LOW_LEVEL) == ESP_OK) && esp_sleep_enable_gpio_wakeup() == ESP_OK && esp_sleep_enable_timer_wakeup(uint64_t(nap) * 1000) == ESP_OK && esp_light_sleep_start() == ESP_OK && watchRing && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO) {
+        // RI can already be high by the time execution resumes. Keep the
+        // modem awake long enough to read its unsolicited notification.
+        hw.modem.wakeForRing();
+        modemActivity = millis();
+    }
+    gpio_wakeup_disable(keyPin);
+    if (watchRing) {
+        gpio_wakeup_disable(ringPin);
+    }
+    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_GPIO);
+    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
+}
+
 void loop() {
     if (usbDrive::running) {
         static bool showedExit      = false;
@@ -1826,6 +1951,10 @@ void loop() {
         if (restartModem && hw.modem.state() == ModemState::Off) {
             restartModem = false;
             hw.modem.begin();
+        }
+        if (hw.modem.state() != ModemState::Off && !digitalRead(board::pin::kModemRing)) {
+            modemActivity = now;
+            hw.modem.wakeForRing();
         }
         hw.modem.poll();
     }
@@ -1895,7 +2024,7 @@ void loop() {
     }
     board::cst66xx::Report report;
     ui::Input in;
-    if (hw.touch.poll(report)) {
+    if (!kbdLocked && hw.touch.poll(report)) {
         if (hw.decoder.decode(report, in) && frontlightOn(millis())) {
             activity();
             touchInput(in);
@@ -1908,7 +2037,7 @@ void loop() {
         lastStats = now;
         uint16_t level, current;
         int minute = time(nullptr) / 60;
-        if (minute != lastMinute) {
+        if (!kbdLocked && minute != lastMinute) {
             dirty      = true;
             lastMinute = minute;
         }
@@ -1938,7 +2067,7 @@ void loop() {
         inbox();
         queues();
     }
-    if (mode == Mode::Normal && !request && !token.empty() && !userId.empty() && networkReady() && time(nullptr) > 1672531200 && (homePollPending || (pollInterval && now - lastPoll >= pollInterval))) {
+    if (!request && pollDue(now) && pollTransportReady(now) && time(nullptr) > 1672531200) {
         homePollPending = false;
         lastPoll = now;
         startRequest(Job::Poll, {
@@ -1952,5 +2081,6 @@ void loop() {
     const ModemState modemState = hw.modem.state();
     const bool modemIdle        = modemState == ModemState::Off || modemState == ModemState::Ready || modemState == ModemState::Error;
     setIdleClock(millis() - lastInput >= idleClockDelayMs && modemIdle && !incomingCall && !activeCall && !music.decoder && !request);
+    lockedStandby(millis());
     delay(2);
 }

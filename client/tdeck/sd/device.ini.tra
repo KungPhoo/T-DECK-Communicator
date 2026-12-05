@@ -11,4 +11,5 @@ poll_seconds=Abfrageintervall (s)
 keyboard_seconds=Tastaturlicht (s)
 frontlight_percent=Displayhelligkeit (%)
 keyboard_percent=Tastaturhelligkeit (%)
+always_80_mhz=Immer 80 MHz
 view_refresh_only=Vollrefresh bei Ansichtwechsel
