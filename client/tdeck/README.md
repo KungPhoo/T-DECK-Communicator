@@ -18,7 +18,7 @@ Connect a battery for cellular operation. The device starts at its local menu wh
 
 Cellular HTTPS uses a modem TCP socket with certificate-chain and hostname verification on the ESP32. A cellular-only cold boot gets UTC from the network clock reported by the modem. Packet transfers wait for the command UART to become idle. Calls have priority between transfers. Incoming SMS notifications are retained, and a ring interrupts the transfer at a modem-command boundary.
 
-The inactivity timer switches off the frontlight. A keypress or touch restarts it. After 30 seconds without keyboard or touch input, the ESP32 reduces its CPU clock from 240 to 80 MHz when the modem is idle and there is no call, music or HTTP request. Input restores the active clock, and HTTP transfers use the active clock even when started by a background poll. This applies in all three modes. The ESP32 stays awake to service the modem and network.
+The inactivity timer switches off the frontlight. A keypress wakes it. Touch works while the frontlight is on. After 30 seconds without keyboard or touch input, the ESP32 reduces its CPU clock from 240 to 80 MHz when the modem is idle and there is no call, music or HTTP request. Input restores the active clock, and HTTP transfers use the active clock even when started by a background poll. This applies in all three modes. The ESP32 stays awake to service the modem and network.
 
 ### Obtain the root CA certificate
 
@@ -56,7 +56,7 @@ The screen has 8-pixel top and bottom margins. Each BA67 glyph is drawn at 8 × 
 ## Local apps
 
 - **Settings** edits typed INI fields, ranges, and optional translations from a matching `.ini.tra` file. Enable **Show Passwords** to see characters while typing. The saved settings form still masks password fields. Select `de` for the German keyboard and available German labels. Device toggles control Wi-Fi, BLE initialization, modem operation, peripheral power rails, call microphone, sound and front-light timeout. The LoRa, GPS and gyroscope switches control power. They do not provide a mesh transport, positioning app or motion app.
-- **Documents** starts at the SD root (`/`). Space and Shift + Space move the highlight through files and folders. Enter or a tap opens the item, N creates, E edits, and Del requests deletion. The browser lists up to 512 entries per directory, sorted by ASCII filename. Names support letters, digits, dot, dash and underscore. Opening an INI uses the settings form. Opening a text file uses a paged UTF-8 reader that persists its byte position per file. The editor supports up to 1,048,576 Unicode characters with sufficient contiguous PSRAM.
+- **Documents** opens in `/documents`. Choose `..` to open the parent folder. During playback the highlight follows the next track in the displayed folder. Space and Shift + Space move the highlight through files and folders. Enter or a tap opens the item, N creates, E edits, and Del requests deletion. The browser lists up to 512 entries per directory, sorted by ASCII filename. Names support letters, digits, dot, dash and underscore. Opening an INI uses the settings form. Opening a text file uses a paged UTF-8 reader that persists its byte position per file. The editor supports up to 1,048,576 Unicode characters with sufficient contiguous PSRAM.
 - **USB drive** shares the entire SD card, including settings and credentials, as a writable USB flash drive. From the device menu select **USB drive** and press Enter to confirm. The MAX restarts into storage mode and pauses normal apps, calls and networking. Connect the USB-C data cable, copy files and use the computer’s Eject or Safely Remove command. When the MAX shows **SD card ejected**, press Enter to restart Communicator and reload the card. If the computer has finished ejecting but the MAX still shows the sharing screen, unplug USB and press the hardware Reset button. Keep the existing FAT32 format.
 - **Modes** saves the active mode across restarts. Normal uses the device settings. Bedtime turns off Wi-Fi, cellular, Bluetooth, LoRa and GNSS. Do not disturb silences the call speaker, defers SMS prompts and forwarding, and pauses automatic Communicator requests. You can still open the server manually. The keyboard LED flashes for a newly received SMS or newly discovered unread server message.
 - **Music** opens WAV or MP3 files and advances through subsequent audio files in the selected directory. Sym + Del stops playback. Incoming calls interrupt playback.
@@ -124,13 +124,15 @@ Settings are added to existing cards in memory on startup and written when you s
 
 | Setting | Range | Default |
 | --- | --- | --- |
-| Poll seconds | 1–86400 seconds | 15 |
+| Poll seconds | 0–86400 seconds | 15 |
 | Backlight seconds (display frontlight) | 0–600 seconds | 15 |
 | Keyboard seconds | 0–600 seconds | 10 |
 | Frontlight percent / Keyboard percent | 0–100% each | 31% |
 | View refresh only | On / Off | On |
 
-Keyboard and touch activity restart both light timers. Zero disables the corresponding activity light. New messages still flash the keyboard LED. With **View refresh only** enabled the next frame after entering a view gets a full refresh. Same-view changes such as the clock or file selection use partial refreshes. Disabling it restores the panel's periodic full refresh policy.
+In Normal mode, entering the device home screen requests a poll as soon as the network and session are ready. Zero disables timed polls.
+
+Keyboard activity and touches on the lit screen restart both light timers. Locking turns both lights off immediately. Zero disables the corresponding activity light. New messages flash the keyboard LED while unlocked. With **View refresh only** enabled the next frame after entering a view gets a full refresh. Same-view changes such as the clock or file selection use partial refreshes. With it disabled, occasional changes trigger a full refresh to clear ghosting. An unchanged frame is skipped in either mode.
 
 Keep the supplied `ringtone.wav` and `notification.wav` at the SD root. The ringtone repeats while an incoming call is ringing. Answering restores modem audio. A newly stored SMS or newly discovered unread server message plays the notification sound. Mute and Do not disturb silence both sounds. An interrupted music track restarts from the beginning after the alert.
 

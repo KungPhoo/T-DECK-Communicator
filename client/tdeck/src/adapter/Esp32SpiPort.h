@@ -10,10 +10,11 @@
 
 class Esp32SpiPort : public SpiPort {
 public:
+    void beginTransaction() override {
+        boardSpi().beginTransaction(SPISettings(4000000, MSBFIRST, SPI_MODE0));
+    }
   void write(const uint8_t *data, size_t len) override {
-    SPIClass &spi = boardSpi();
-    spi.beginTransaction(SPISettings(4000000, MSBFIRST, SPI_MODE0));
-    spi.writeBytes(data, len);
-    spi.endTransaction();
+      boardSpi().writeBytes(data, len);
   }
+  void endTransaction() override { boardSpi().endTransaction(); }
 };

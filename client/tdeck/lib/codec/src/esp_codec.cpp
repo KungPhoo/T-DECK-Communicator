@@ -306,16 +306,16 @@ esp_err_t EspCodec::_i2s_init()
 #else
 
     i2s_config_t i2s_config = {
-        .mode = (i2s_mode_t) (I2S_MODE_TX | I2S_MODE_RX | I2S_MODE_MASTER),
-        .sample_rate = 44100,
-        .bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT,
-        .channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT,
+        .mode                 = (i2s_mode_t)(I2S_MODE_TX | I2S_MODE_RX | I2S_MODE_MASTER),
+        .sample_rate          = 44100,
+        .bits_per_sample      = I2S_BITS_PER_SAMPLE_16BIT,
+        .channel_format       = I2S_CHANNEL_FMT_RIGHT_LEFT,
         .communication_format = I2S_COMM_FORMAT_STAND_I2S,
-        .intr_alloc_flags = ESP_INTR_FLAG_LEVEL2 | ESP_INTR_FLAG_IRAM,
-        .dma_buf_count = 2,
-        .dma_buf_len = 128,
-        .use_apll = true,
-        .tx_desc_auto_clear = true,
+        .intr_alloc_flags     = ESP_INTR_FLAG_LEVEL2 | ESP_INTR_FLAG_IRAM,
+        .dma_buf_count        = 6,
+        .dma_buf_len          = 256,
+        .use_apll             = true,
+        .tx_desc_auto_clear   = true,
     };
     esp_err_t ret = i2s_driver_install((i2s_port_t )_i2s_num, &i2s_config, 0, NULL);
     ESP_ERROR_CHECK(ret);

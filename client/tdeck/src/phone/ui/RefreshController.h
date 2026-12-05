@@ -43,7 +43,10 @@ public:
   // refreshed in full, changed or not. Frames after it are compared with that
   // frame as before.
   void invalidate();
-  void setViewsOnly(bool enabled) { viewsOnly_ = enabled; }
+  void setViewsOnly(bool enabled) {
+      viewsOnly_   = enabled;
+      viewChanged_ = enabled;
+  }
 
   const Stats &stats() const { return stats_; }
   const FrameTracker &tracker() const { return tracker_; }
@@ -53,6 +56,7 @@ private:
   RefreshPolicy policy_;
   FrameTracker tracker_;
   Stats stats_;
+  bool viewChanged_ = false;
   bool viewsOnly_ = false;
   bool forceFull_ = true; // what the panel shows at start-up is not known: the
                           // first frame is a full refresh

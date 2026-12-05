@@ -21,20 +21,24 @@ void EpdWire::reset(uint32_t lowMs, uint32_t highMs) {
 }
 
 void EpdWire::command(uint8_t code) {
-  gpio_.write(pin::kDisplayDc, false);
-  gpio_.write(pin::kDisplayCs, false);
-  spi_.write(&code, 1);
-  gpio_.write(pin::kDisplayCs, true);
+    spi_.beginTransaction();
+    gpio_.write(pin::kDisplayDc, false);
+    gpio_.write(pin::kDisplayCs, false);
+    spi_.write(&code, 1);
+    gpio_.write(pin::kDisplayCs, true);
+    spi_.endTransaction();
 }
 
 void EpdWire::data(const uint8_t *bytes, size_t len) {
   if (len == 0) {
     return;
   }
+  spi_.beginTransaction();
   gpio_.write(pin::kDisplayDc, true);
   gpio_.write(pin::kDisplayCs, false);
   spi_.write(bytes, len);
   gpio_.write(pin::kDisplayCs, true);
+  spi_.endTransaction();
 }
 
 bool EpdWire::waitIdle(uint32_t timeoutMs, bool busyIsHigh) {
