@@ -1396,20 +1396,30 @@ void key(uint32_t c) {
         activate(page.controls.front().record);
         return;
     }
+    if (view == View::Reader) {
+        if (c == '\b' || c == 27) {
+            filesPage();
+            auto entry = std::find_if(files.begin(), files.end(), [&](const auto& name) {
+                return childPath(name) == reader.path;
+            });
+            if (entry != files.end()) {
+                selected = entry - files.begin();
+            }
+            return;
+        }
+        if (c == ' ' || c == previous) {
+            if (!reader.turn(c == previous)) {
+                say("Read failed");
+            }
+        }
+        return;
+    }
     if (c == 27) {
         if (view == View::Files && folder != "/") {
             parentFolder();
         } else {
             stopMusic();
             device();
-        }
-        return;
-    }
-    if (view == View::Reader) {
-        if (c == ' ' || c == previous) {
-            if (!reader.turn(c == previous)) {
-                say("Read failed");
-            }
         }
         return;
     }
@@ -1466,7 +1476,7 @@ void touchInput(ui::Input in) {
             if (editing || callVisible() || !modal.empty()) {
                 key(ok);
             } else if (view == View::Reader) {
-                device();
+                key('\b');
             } else if (!request) {
                 smsPage();
             }
@@ -1527,6 +1537,10 @@ void touchInput(ui::Input in) {
         } else {
             device();
         }
+        return;
+    }
+    if (view == View::Reader && y == footer && x < 9) {
+        key('\b');
         return;
     }
     if (view == View::Files && x > 0 && x < 29) {
@@ -1729,9 +1743,10 @@ void draw() {
              request && !request->detached && (job == Job::Page || job == Job::Login)
                  ? (request->cellular ? "Connecting over cellular..."
                                       : "Connecting over Wi-Fi...")
+             : view == View::Reader && kbdLocked ? scrollFooterText()
              : view == View::Reader
-                 ? (reader.next || !reader.history.empty() ? scrollFooterText()+" | Q 🏠"
-                                                           : "Q 🏠")
+                 ? (reader.next || !reader.history.empty() ? "Del Files | SPC ⏷ ⍙SPC ⏶ | Q 🏠"
+                                                           : "Del Files | Q 🏠")
              : page.cells.size() > width * height ? scrollFooterText() + " | Q 🏠"
                                                   : "Q 🏠",
              true);
