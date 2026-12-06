@@ -1,7 +1,14 @@
 <?php
 namespace apps\contacts;
 function renderRoomHeader($ctx){
-    \line_input('fn','Full name');\line_input('tel','Phone');\line_input('email','Email');\line_input('org','Organization');
+    $phone='';
+    if($source=\number('contact_sms')){
+        $sms=\first('SELECT title FROM messages WHERE room_id=? AND id=?',[\room_for($ctx['user_id'],'sms'),$source]);
+        if($sms){
+            $phone=\dial_number(\sms_sender($sms));
+        }
+    }
+    \line_input('fn','Full name');\line_input('tel','Phone',$phone);\line_input('email','Email');\line_input('org','Organization');
     \text_input('note','Note');\line_input('linked_user','Communicator username (optional)');\action('app.add','Add contact');
 }
 function handleEvent($ctx,$e){
@@ -17,4 +24,11 @@ function handleEvent($ctx,$e){
         if($v!==''){$card[]=[$key,new \stdClass(),'text',$v];$lines[]=strtoupper($key).' · '.$v;}
     }
     \post_message($ctx,$ctx['user_id'],$name,implode("\n",$lines),['vcard'=>['vcard',$card],'user_id'=>$linked]);
+}
+
+function renderMessage($ctx,$m){
+    \p($m['text']);
+    foreach(\contact_numbers($m) as $number){
+        \node('action',\href('sms:'.$number,\tr('Send SMS').' · '.$number));
+    }
 }

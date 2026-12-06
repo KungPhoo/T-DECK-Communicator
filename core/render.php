@@ -110,7 +110,7 @@ function native_inline($value): void {
 
 function render_native(array $nodes, int $width, int $height): void {
     header('Content-Type: text/plain; charset=UTF-8');
-    $inputs = ['text'=>'i', 'number'=>'i', 'textarea'=>'I', 'checkbox'=>'b',
+    $inputs = ['text'=>'i', 'password'=>'i', 'number'=>'i', 'textarea'=>'I', 'checkbox'=>'b',
                'date'=>'d', 'time'=>'t'];
     $grid = ($_POST['native_layout'] ?? '') === 'grid1';
     foreach ($nodes as [$type, $v]) {

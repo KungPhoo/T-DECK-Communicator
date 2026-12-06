@@ -15,6 +15,7 @@
 #include <Preferences.h>
 #include <WiFi.h>
 #include <cmath>
+#include <deque>
 #include <driver/gpio.h>
 #include <esp_sleep.h>
 #include <esp_heap_caps.h>
@@ -73,9 +74,15 @@ size_t dialogOffset = 0, dialogNext = 0;
 const int dialogButtonRow = footer - 2;
 std::vector<std::string> playlist;
 size_t track = 0;
-bool networkBusy() { return bool(request); }
+struct QueuedRequest {
+    Job kind;
+    Fields fields;
+};
+std::deque<QueuedRequest> pendingRequests;
+bool networkBusy() { return request || !pendingRequests.empty(); }
 
 void clearSession() {
+    pendingRequests.clear();
     prefs.remove("token");
     prefs.remove("userId");
     token.clear();
@@ -122,11 +129,6 @@ void decide(bool accept) {
     dirty = true;
 }
 void beginView(View v) {
-    static bool firstView = true;
-    if (firstView || v != view || v == View::Web) {
-        firstView = false;
-        hw.display.onViewChange(enabled("view_refresh_only"));
-    }
     homePollPending = v == View::Device;
     view    = v;
     page    = Page { };
@@ -373,10 +375,21 @@ void dispatchRequest() {
 }
 bool startRequest(Job kind, Fields fields) {
     if (request) {
-        if (kind != Job::Poll) {
-            say("Network request in progress");
+        if (kind == Job::Poll) {
+            return false;
         }
-        return false;
+        // Only requests that have never been dispatched enter this queue.
+        for (const auto& pending : pendingRequests) {
+            if (pending.kind == kind && pending.fields == fields) {
+                return true;
+            }
+        }
+        if (pendingRequests.size() >= 4) {
+            say("Request queue full");
+            return false;
+        }
+        pendingRequests.push_back({ kind, std::move(fields) });
+        return true;
     }
     if (!radiosAllowed()) {
         say("Bedtime: networks off");
@@ -499,7 +512,7 @@ void complete() {
                                                             : job == Job::Forward  ? "SMS upload"
                                                                                    : "Sync";
             std::string summary   = std::string(operation) + " HTTP " + std::to_string(rep.code);
-            say(summary + " - tap for details");
+            say(summary + " - ? details");
             httpDetails = summary + "\n" + (why.empty() ? "No readable server message." : why) + "\nPOST " + r->url;
             if ((job == Job::Login || job == Job::Page) && modal.empty() && !editing) {
                 dialog(httpDetails, { });
@@ -679,6 +692,7 @@ const Text symbols = U"äöüÄÖÜß€°★❤→←↑↓☺😀😂🤣👍�
 
 void home() {
     autoOpen = false;
+    pendingRequests.clear();
     if (request && (job == Job::Page || job == Job::Login)) {
         request->detached = true;
     }
@@ -830,6 +844,10 @@ void key(uint32_t c) {
     if (request && !request->detached && (job == Job::Page || job == Job::Login)) {
         return;
     }
+    if (c == '?' && !notice.empty() && !httpDetails.empty()) {
+        dialog(httpDetails, { });
+        return;
+    }
     if (c == mute) {
         for (auto& r : settings) {
             if (r.key == "mute__bool") {
@@ -896,65 +914,8 @@ void touchInput(ui::Input in) {
         }
         return;
     }
-    if (in.y < margin || in.y >= 320 - margin) {
-        return;
-    }
-    int x = in.x / 8, y = (in.y - margin) / cellHeight;
-    if (callVisible() || !modal.empty()) {
-        if (!callVisible() && y == footer && (dialogNext || dialogOffset)) {
-            key(' ');
-        }
-        if (y == dialogButtonRow) {
-            key(x < 15 ? '\r' : 'n');
-        }
-        return;
-    }
-    if (choosing) {
-        int i = (y - 3) * 2 + (x >= 15);
-        if (y >= 3 && i < (int)symbols.size()) {
-            key('a' + i);
-        }
-        return;
-    }
-    if (editing) {
-        if (y == footer) {
-            key(ok);
-        } else if (y >= 3) {
-            editor.position(editTop + y - 3, x);
-        }
-        return;
-    }
-    if (request && !request->detached && (job == Job::Login || job == Job::Page)) {
-        return;
-    }
-    if (y == 1) {
-        if (!notice.empty() && !httpDetails.empty()) {
-            dialog(httpDetails, { });
-        }
-        return;
-    }
-    if (y == 0) {
-        if (x < 3) {
-            home();
-        } else {
-            device();
-        }
-        return;
-    }
-    if (view == View::Reader && y == footer && x < 9) {
-        key('\b');
-        return;
-    }
-    if (view == View::Files && x > 0 && x < 29) {
-        filesTouch(y);
-        return;
-    }
-    if (x == 0 || x == 29) {
-        key(x == 0 ? previous : ' ');
-        return;
-    }
-    if (view != View::Reader) {
-        activate(page.hit(x, y - 2));
+    if (in.kind == ui::Input::Kind::Touch) {
+        hw.display.requestFullRefresh();
     }
 }
 
@@ -1181,7 +1142,8 @@ void setup() {
                                   [](const disk::Setting& item) {
                                       return item.key.substr(0,
                                                              item.key.find("__"))
-                                          == "sms_room";
+                                              == "sms_room"
+                                          || item.key == "view_refresh_only__bool";
                                   }),
                    settings.end());
     if (configured && std::none_of(settings.begin(), settings.end(), [](const auto& item) {
@@ -1210,7 +1172,6 @@ void setup() {
             {  "device",   "keyboard_seconds__int_0_600", "10" },
             {  "device", "frontlight_percent__int_0_100", "31" },
             {  "device",   "keyboard_percent__int_0_100", "31" },
-            {  "device",       "view_refresh_only__bool",  "1" },
             {  "device",           "always_80_mhz__bool",  "0" },
         };
         for (const auto& option : defaults) {
@@ -1411,6 +1372,12 @@ void loop() {
         }
     }
     complete();
+    if (!request && !pendingRequests.empty()) {
+        auto pending = std::move(pendingRequests.front());
+        pendingRequests.pop_front();
+        startRequest(pending.kind, std::move(pending.fields));
+    }
+    finishPendingSettingsSave();
     now = millis();
     updateLights(now);
     if (now - lastStats >= 5000) {

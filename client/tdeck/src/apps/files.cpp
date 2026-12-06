@@ -212,16 +212,6 @@ void filesKey(uint32_t c) {
     }
 }
 
-void filesTouch(int y) {
-    if (y >= 4 && y < footer) {
-        size_t i = fileTop() + y - 4;
-        if (i < files.size()) {
-            selected = i;
-            openFile(false);
-        }
-    }
-}
-
 void drawFiles() {
     line(2, folder, true);
     line(3, "↲ open  N new  E edit  ⇦ del");

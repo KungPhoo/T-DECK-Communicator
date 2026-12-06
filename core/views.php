@@ -50,7 +50,7 @@ function can_delete(array $room,array $m): bool {
 function render_message(array $m,array $room): void {
     global $ctx;
     $app=$room['app'];
-    group($m['title']);
+    group(hook($app,'messageTitle',$ctx,$m)??$m['title']);
     p($m['username'].' · '.local_time($m['last_changed_at']));
     if(isset(apps()[$app]) && function_exists("apps\\$app\\renderMessage"))hook($app,'renderMessage',$ctx,$m);
     else p($m['text']);

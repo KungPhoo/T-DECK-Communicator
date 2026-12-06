@@ -47,9 +47,31 @@ void settingsPage() {
     page.layout();
 }
 
+static bool savePending = false;
+static Fields pendingValues;
+static std::string pendingPath;
+
+void finishPendingSettingsSave() {
+    if (!savePending) {
+        return;
+    }
+    if (view != View::Settings || settingsPath != pendingPath || page.values != pendingValues || editing) {
+        savePending = false;
+    } else if (!networkBusy()) {
+        savePending = false;
+        saveSettings();
+    }
+    if (!savePending) {
+        pendingValues.clear();
+    }
+}
+
 void saveSettings() {
     if (networkBusy()) {
-        say("Network request in progress");
+        savePending   = true;
+        pendingValues = page.values;
+        pendingPath   = settingsPath;
+        say("Settings save queued");
         return;
     }
     auto updated = settingsPath == "/device.ini" ? settings : documentSettings;

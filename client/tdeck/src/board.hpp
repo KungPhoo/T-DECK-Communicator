@@ -25,7 +25,7 @@ struct Hardware {
     board::Xl9555 io { bus };
     Esp32SpiPort spi;
     board::EpdWire wire { spi, gpio, delay };
-    board::EinkDisplay display { wire, &board::gdeq031t10Profile(), clock, log };
+    board::EinkDisplay display { wire, &board::gdeq031t10Profile(), log };
     board::Tca8418 keys { bus, delay };
     board::Cst66xxTouch touch { bus, delay };
     board::TouchDecoder decoder;

@@ -96,10 +96,13 @@ function rebuild_cache(): void {
     }
     if (is_file("$privateDir/dirty") && !unlink("$privateDir/dirty")) throw new RuntimeException('Cache update failed.');
 }
+function account_password_hash(string $password): string {
+    demand(strlen($password)>=12 && strlen($password)<=72,'Use a password of 12–72 bytes.');
+    return password_hash($password,PASSWORD_DEFAULT);
+}
 function create_user(string $name,string $password,string $role): int {
     demand(preg_match('/^[a-zA-Z0-9_.-]{1,64}$/D',$name) && in_array($role,['user','admin'],true),'Invalid username or role.');
-    demand(strlen($password)>=12 && strlen($password)<=72,'Use a password of 12–72 bytes.');
     demand(!scalar('SELECT id FROM users WHERE username=?',[$name]),'Username already exists.');
-    query("INSERT INTO users(username,type,password_hash,role) VALUES(?,'user',?,?)",[$name,password_hash($password,PASSWORD_DEFAULT),$role]);
+    query("INSERT INTO users(username,type,password_hash,role) VALUES(?,'user',?,?)",[$name,account_password_hash($password),$role]);
     return (int)db()->lastInsertId();
 }
