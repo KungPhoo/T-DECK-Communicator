@@ -21,38 +21,35 @@
 //     bytes and to the profile's smallest window, to both registers, inside a
 //     partial window, after the profile's partial-refresh commands;
 //   * a panel that stays busy longer than the profile allows is said in the log
-//   and the next frame is a full
-//     refresh, because what it shows is no longer known.
+//   and the next frame updates the entire window with the partial waveform.
 
 #include "../hal/EventLog.h"
 #include "../ui/Display.h"
 #include "../ui/RefreshController.h"
 #include "Bitmap1.h"
 #include "EpdWire.h"
-#include "MillisSource.h"
 #include "PanelProfile.h"
 
 namespace board {
 
 class EinkDisplay : public ui::Display, private ui::Panel {
 public:
-  EinkDisplay(EpdWire &wire, const PanelProfile *profile, MillisSource &millis,
-              EventLog &log, ui::RefreshConfig config = ui::RefreshConfig())
-      : wire_(wire), profile_(profile), millis_(millis), log_(log),
-        drawn_(ui::kScreenWidth, ui::kScreenHeight),
-        shown_(ui::kScreenWidth, ui::kScreenHeight),
-        controller_(*this, config, millis.millis32()) {}
+    EinkDisplay(EpdWire& wire, const PanelProfile* profile, EventLog& log)
+        : wire_(wire)
+        , profile_(profile)
+        , log_(log)
+        , drawn_(ui::kScreenWidth, ui::kScreenHeight)
+        , shown_(ui::kScreenWidth, ui::kScreenHeight)
+        , controller_(*this) { }
 
-  // Prepares the lines. False, and nothing sent, without a usable profile. The
-  // panel itself is not touched: it is woken by the first refresh.
-  bool begin();
-  void onViewChange(bool viewsOnly) {
-      controller_.setViewsOnly(viewsOnly);
-  }
-  bool configured() const { return configured_; }
-  const ui::RefreshController::Stats &stats() const {
-    return controller_.stats();
-  }
+    // Prepares the lines. False, and nothing sent, without a usable profile. The
+    // panel itself is not touched: it is woken by the first refresh.
+    bool begin();
+    void requestFullRefresh() { controller_.requestFullRefresh(); }
+    bool configured() const { return configured_; }
+    const ui::RefreshController::Stats& stats() const {
+        return controller_.stats();
+    }
 
   int width() const override { return drawn_.width(); }
   int height() const override { return drawn_.height(); }
@@ -81,13 +78,13 @@ private:
 
   EpdWire &wire_;
   const PanelProfile *profile_;
-  MillisSource &millis_;
   EventLog &log_;
   Bitmap1 drawn_;
   Bitmap1 shown_;
   ui::RefreshController controller_;
   bool configured_ = false;
   bool hung_ = false;
+  bool unknownImage_ = true;
 };
 
 } // namespace board

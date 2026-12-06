@@ -3,6 +3,7 @@ declare(strict_types=1);
 require __DIR__.'/../core/header.php';
 require __DIR__.'/../core/render.php';
 require __DIR__.'/../core/apps.php';
+require __DIR__.'/../core/phones.php';
 require __DIR__.'/../core/views.php';
 require __DIR__.'/../core/authenticate.php';
 
@@ -36,7 +37,7 @@ try{
     $route=[];
     if(isset($_POST['route'])){
         parse_str(field('route',4096),$route);
-        $routed=array_intersect_key($route,array_flip(['op','room_id','message_id','page','term']));
+        $routed=array_intersect_key($route,array_flip(['op','room_id','message_id','page','term','thread','contact_sms','accounts','account']));
         if(isset($routed['room_id']) && !isset($routed['message_id']))unset($_POST['message_id']);
         $_POST=$routed+$_POST;
     }
@@ -86,8 +87,12 @@ try{
     db()->commit();
     if($refreshCache)rebuild_cache();
     if(isset($welcome)){
-        [$email,$name]=$welcome;
-        try{$sent=function_exists('mail') && mail($email,tr('Communicator account'),tr('Your username is').' '.$name);}
+        [$email,$name,$initial]=$welcome;
+        $mailBody=tr('Your username is').' '.$name;
+        if($initial!==null){
+            $mailBody.="\n".tr('Initial password').': '.$initial;
+        }
+        try{$sent=function_exists('mail') && mail($email,tr('Communicator account'),$mailBody);}
         catch(Throwable){$sent=false;}
         if(!$sent){
             $nodes=[];group('Account created');p(tr('The welcome email could not be sent.'));login_form();output();return;

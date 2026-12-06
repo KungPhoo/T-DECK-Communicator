@@ -38,7 +38,7 @@ You can also export the root at the top of your browser's verified certification
 
 | Gesture | Result |
 | --- | --- |
-| Highlighted letter, digit or touch | Activate the visible field or action |
+| Highlighted letter or digit | Activate the visible field or action |
 | Space / Shift + Space | Next / previous page, wrapping at either end |
 | Enter / N in a dialog | Confirm / decline. For a received SMS, the displayed choices are Save / Delete. |
 | Q | Home for the current context |
@@ -56,7 +56,7 @@ The screen has 8-pixel top and bottom margins. Each BA67 glyph is drawn at 8 × 
 ## Local apps
 
 - **Settings** edits typed INI fields, ranges, and optional translations from a matching `.ini.tra` file. Enable **Show Passwords** to see characters while typing. The saved settings form still masks password fields. Select `de` for the German keyboard and available German labels. Device toggles control Wi-Fi, BLE initialization, modem operation, peripheral power rails, call microphone, sound and front-light timeout. The LoRa, GPS and gyroscope switches control power. They do not provide a mesh transport, positioning app or motion app.
-- **Documents** opens in `/documents`. Choose `..` to open the parent folder. During playback the highlight follows the next track in the displayed folder. Space and Shift + Space move the highlight through files and folders. Enter or a tap opens the item, N creates, E edits, and Del requests deletion. The browser lists up to 512 entries per directory, sorted by ASCII filename. Names support letters, digits, dot, dash and underscore. Opening an INI uses the settings form. Opening a text file uses a paged UTF-8 reader that persists its byte position per file. In the reader, press Del or tap **Del Files** to return to the folder with the same file highlighted. Sym + Del also returns to Files. Q opens the device home screen. The editor supports up to 1,048,576 Unicode characters with sufficient contiguous PSRAM.
+- **Documents** opens in `/documents`. Choose `..` to open the parent folder. During playback the highlight follows the next track in the displayed folder. Space and Shift + Space move the highlight through files and folders. Enter opens the item, N creates, E edits, and Del requests deletion. The browser lists up to 512 entries per directory, sorted by ASCII filename. Names support letters, digits, dot, dash and underscore. Opening an INI uses the settings form. Opening a text file uses a paged UTF-8 reader that persists its byte position per file. In the reader, press Del to return to the folder with the same file highlighted. Sym + Del also returns to Files. Q opens the device home screen. The editor supports up to 1,048,576 Unicode characters with sufficient contiguous PSRAM.
 - **USB drive** shares the entire SD card, including settings and credentials, as a writable USB flash drive. From the device menu select **USB drive** and press Enter to confirm. The MAX restarts into storage mode and pauses normal apps, calls and networking. Connect the USB-C data cable, copy files and use the computer’s Eject or Safely Remove command. When the MAX shows **SD card ejected**, press Enter to restart Communicator and reload the card. If the computer has finished ejecting but the MAX still shows the sharing screen, unplug USB and press the hardware Reset button. Keep the existing FAT32 format.
 - **Modes** saves the active mode across restarts. Normal uses the device settings. Bedtime turns off Wi-Fi, cellular, Bluetooth, LoRa and GNSS. Do not disturb silences the call speaker, defers SMS prompts and forwarding, and pauses automatic Communicator requests. You can still open the server manually. The keyboard LED flashes for a newly received SMS or newly discovered unread server message.
 - **Music** opens WAV or MP3 files and advances through subsequent audio files in the selected directory. Sym + Del stops playback. Incoming calls interrupt playback.
@@ -128,11 +128,12 @@ Settings are added to existing cards in memory on startup and written when you s
 | Backlight seconds (display frontlight) | 0–600 seconds | 15 |
 | Keyboard seconds | 0–600 seconds | 10 |
 | Frontlight percent / Keyboard percent | 0–100% each | 31% |
-| View refresh only | On / Off | On |
 
 In Normal mode, entering the device home screen requests a poll as soon as the network and session are ready. Zero disables timed polls.
 
-Keyboard activity and touches on the lit screen restart both light timers. Locking turns both lights off immediately and hides the clock. Unlocking restores the current time. Zero disables the corresponding activity light. New messages flash the keyboard LED while unlocked. With **View refresh only** enabled the next frame after entering a view gets a full refresh. Same-view changes such as the clock or file selection use partial refreshes. With it disabled, occasional changes trigger a full refresh to clear ghosting. An unchanged frame is skipped in either mode.
+The client can queue up to four pending network actions during a transfer. Returning home cancels queued actions. Saving settings during a transfer waits until the network is idle while the settings form stays open.
+
+Keyboard activity and touches on the lit screen restart both light timers. Locking turns both lights off immediately and hides the clock. Unlocking restores the current time. Zero disables the corresponding activity light. New messages flash the keyboard LED while unlocked. Changed frames use partial refreshes. Tap the lit screen to force one full refresh and clear ghosting. The three capacitive buttons keep their shortcuts.
 
 After 30 seconds idle, or immediately on lock, the driver requests registered sleep on an idle cellular modem. Calls and SMS can signal the ESP32 through the modem ring pin. Cellular transfers wake the modem before borrowing its serial port.
 

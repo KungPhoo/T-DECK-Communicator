@@ -1,16 +1,10 @@
 #pragma once
 
-// Ties the pieces together at the end of a frame: the checksum of the picture
-// that was just drawn goes to the FrameTracker, the answer to the
-// RefreshPolicy, and the decision to the panel. The e-ink driver implements
-// `Panel` and calls present() from Display::endFrame(). The first frame is
-// always refreshed in full, because nothing is known about what the panel shows
-// after start-up.
+// A manual refresh clears ghosting. Other changed frames use the partial waveform.
 
 #include <cstdint>
 
 #include "ui/FrameTracker.h"
-#include "ui/RefreshPolicy.h"
 
 namespace ui {
 
@@ -31,35 +25,24 @@ public:
     uint32_t full = 0;
   };
 
-  RefreshController(Panel &panel, RefreshConfig config = RefreshConfig(),
-                    uint32_t startMs = 0)
-      : panel_(panel), policy_(config, startMs) {}
+  explicit RefreshController(Panel& panel)
+      : panel_(panel) { }
 
-  // The frame with this checksum was drawn at `nowMs`. Returns what was done to
-  // the panel.
-  RefreshPolicy::Action present(uint32_t crc, uint32_t nowMs);
+  void present(uint32_t crc);
 
-  // The panel's content is unknown (it was powered off): the next frame is
-  // refreshed in full, changed or not. Frames after it are compared with that
-  // frame as before.
+  // Retry a failed update even when the frame checksum is unchanged.
   void invalidate();
-  void setViewsOnly(bool enabled) {
-      viewsOnly_   = enabled;
-      viewChanged_ = enabled;
-  }
+  void requestFullRefresh() { forceFull_ = true; }
 
   const Stats &stats() const { return stats_; }
   const FrameTracker &tracker() const { return tracker_; }
 
 private:
   Panel &panel_;
-  RefreshPolicy policy_;
   FrameTracker tracker_;
   Stats stats_;
-  bool viewChanged_ = false;
-  bool viewsOnly_ = false;
-  bool forceFull_ = true; // what the panel shows at start-up is not known: the
-                          // first frame is a full refresh
+  bool retry_     = false;
+  bool forceFull_ = false;
 };
 
 } // namespace ui

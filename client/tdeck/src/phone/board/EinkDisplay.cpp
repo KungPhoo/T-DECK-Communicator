@@ -30,7 +30,7 @@ void EinkDisplay::send(const std::vector<PanelCommand> &commands) {
     if (c.waitBusy && !wire_.waitIdle(p.busyTimeoutMs, p.busyIsHigh)) {
       hung_ = true;
       log_.log("Display: the panel stayed busy after a command; the next frame "
-               "is a full refresh");
+               "will retry the update");
     }
     if (c.delayAfterMs) {
       wire_.pause(c.delayAfterMs);
@@ -74,7 +74,7 @@ void EinkDisplay::finish() {
   if (!wire_.waitIdle(p.busyTimeoutMs, p.busyIsHigh)) {
     hung_ = true;
     log_.log("Display: the panel stayed busy after a refresh; the next frame "
-             "is a full refresh");
+             "will retry the update");
   }
   send(p.sleep);
   shown_ = drawn_;
@@ -85,8 +85,8 @@ void EinkDisplay::endFrame() {
     return;
   }
   hung_ = false;
-  controller_.present(checksum::crc32(drawn_.data(), drawn_.size()),
-                      millis_.millis32());
+  controller_.present(checksum::crc32(drawn_.data(), drawn_.size()));
+  unknownImage_ = hung_;
   if (hung_) {
     controller_.invalidate();
   }
@@ -106,16 +106,21 @@ void EinkDisplay::refreshFull() {
 
 void EinkDisplay::refreshPartial() {
   const PanelProfile &p = *profile_;
-  ui::Rect r;
-  if (!drawn_.differences(shown_, r)) {
-    return;
+  ui::Rect r { 0, 0, ui::kScreenWidth, ui::kScreenHeight };
+  if (!unknownImage_ && !drawn_.differences(shown_, r)) {
+      return;
   }
   r = grow(r, p);
-  const std::vector<uint8_t> window = p.encodeWindow(r);
+  auto window = p.encodeWindow(r);
   if (window.empty()) { // a window the panel cannot address: the whole picture
                         // instead
-    refreshFull();
-    return;
+      r      = { 0, 0, ui::kScreenWidth, ui::kScreenHeight };
+      window = p.encodeWindow(r);
+      if (window.empty()) {
+          hung_ = true;
+          log_.log("Display: invalid partial window");
+          return;
+      }
   }
   wake();
   send(p.beforePartial);
