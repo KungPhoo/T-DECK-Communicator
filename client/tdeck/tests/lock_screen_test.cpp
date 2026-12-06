@@ -7,14 +7,15 @@ static term::Text render(const std::string& bytes) {
 }
 
 int main() {
+    static_assert(lockUnreadGlyph(0) == U' ' && lockUnreadGlyph(1) == U'🔔' && lockUnreadGlyph(2) == U'🔔');
     assert(render("").empty());
     assert(render("\xF0\x9F").empty());
-    assert(render(u8"\uFEFFHé🔒") == U"Hé🔒");
-    const auto row = std::string(term::width, 'X');
+    assert(render(u8"\uFEFFHé🔒") == U" Hé🔒");
+    const auto row = std::string(term::width - 1, 'X');
     for (const auto& separator : { "", "\r", "\n", "\r\n" }) {
-        assert(render(row + separator + "Y") == term::Text(term::width, U'X') + U"Y");
+        assert(render(row + separator + "Y") == U" " + term::Text(term::width - 1, U'X') + U"Y");
     }
     assert(render("\n\nX") == term::Text(2 * term::width, U' ') + U"X");
     const size_t capacity = term::width * term::footer;
-    assert(render(std::string(capacity, 'x') + "\xff") == term::Text(capacity, U'x'));
+    assert(render(std::string(capacity, 'x') + "\xff") == U" " + term::Text(capacity - 1, U'x'));
 }

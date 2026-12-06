@@ -1,12 +1,13 @@
+#include "apps/apps.hpp"
+#include "apps/app_runtime.hpp"
 #include "board.hpp"
 #include "board/PinMap.h"
 #include "music.hpp"
+#include "storage.hpp"
 #include "lock_screen.hpp"
 #include "network.hpp"
 #include "http_message.hpp"
-#include "reader.hpp"
 #include "terminal.hpp"
-#include "usb_drive.hpp"
 #include "transport_choice.hpp"
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -22,45 +23,26 @@
 using namespace term;
 
 
-namespace {
+namespace client {
 Hardware hw;
 Preferences prefs;
 Music music;
 Page page;
 Editor editor;
-Reader reader;
 Keyboard keyboard;
 disk::Ini settings, translations;
-enum class View { Device,
-                  Web,
-                  Settings,
-                  Files,
-                  Reader,
-                  Sms,
-                  Modes,
-                  Info };
-enum class Job { Login,
-                 Page,
-                 Poll,
-                 Sync,
-                 Forward };
 View view = View::Device;
 Job job;
 std::unique_ptr<Request> request;
-std::string token, userId, revision, ca, notice, filename, folder = "/",
-                                                           outFile;
-std::vector<std::string> files, infoRows;
+std::string token, userId, revision, ca, notice, outFile;
 Text lockedText;
-size_t selected = 0, editTop = 0;
+size_t editTop = 0;
 bool dirty = true, kbdLocked = false, editing = false, secret = false,
      choosing = false, sdOK = false, configured = false;
 std::string negotiatedSmsRoom;
 bool homePollPending = false;
 bool autoOpen  = true;
 bool wasOnline = false, btOn = false, charging = false;
-enum class Mode : uint8_t { Normal,
-                            Bedtime,
-                            Quiet };
 Mode mode = Mode::Normal;
 bool radiosAllowed() { return mode != Mode::Bedtime; }
 bool quiet() { return mode == Mode::Quiet; }
@@ -74,7 +56,6 @@ AudioUse audioUse   = AudioUse::Playlist;
 bool resumePlaylist = false;
 bool flashing = false, restartModem = false;
 std::vector<uint64_t> unreadIds;
-bool enabled(const char* key);
 void flashMessage() {
     flashAt  = millis();
     flashing = true;
@@ -92,6 +73,20 @@ size_t dialogOffset = 0, dialogNext = 0;
 const int dialogButtonRow = footer - 2;
 std::vector<std::string> playlist;
 size_t track = 0;
+bool networkBusy() { return bool(request); }
+
+void clearSession() {
+    prefs.remove("token");
+    prefs.remove("userId");
+    token.clear();
+    unreadIds.clear();
+    dirty |= unread != 0;
+    unread = 0;
+    negotiatedSmsRoom.clear();
+    userId.clear();
+    revision.clear();
+}
+
 std::string get(const std::string& name) {
     for (auto& r : settings) {
         if (r.key.substr(0, r.key.find("__")) == name) {
@@ -108,7 +103,7 @@ void say(std::string s) {
     dirty  = true;
 }
 void dialog(std::string title, std::function<void()> confirm,
-            std::function<void()> cancel = { }) {
+            std::function<void()> cancel) {
     dialogOffset = dialogNext = 0;
     modal                     = std::move(title);
     yes                       = std::move(confirm);
@@ -156,80 +151,6 @@ void field(char op, std::string label, std::string name, std::string value) {
         page.values[name] = value;
     }
 }
-void device() {
-    beginView(View::Device);
-    add('g', { "Communicator" });
-    act("web", "Open server");
-    act("settings", "Device settings");
-    act("files", "Documents");
-    act("sms", "SMS and calls");
-    act("modes", "Modes");
-    act("usb", "USB drive");
-    act("info", "Info");
-    page.layout();
-}
-std::string label(std::string key) {
-    const auto& names = settingsPath == "/device.ini" ? translations : documentTranslations;
-    key               = key.substr(0, key.find("__"));
-    for (auto& r : names) {
-        if (r.group == get("language") && r.key == key) {
-            key = r.value;
-            break;
-        }
-    }
-    bool upper = true;
-    for (char& c : key) {
-        if (c == '_') {
-            c     = ' ';
-            upper = true;
-        } else if (upper) {
-            c     = toupper((unsigned char)c);
-            upper = false;
-        }
-    }
-    return key;
-}
-void settingsPage() {
-    beginView(View::Settings);
-    std::string group;
-    for (auto& r :
-         (settingsPath == "/device.ini" ? settings : documentSettings)) {
-        if (group != r.group) {
-            group = r.group;
-            add('g', { label(group) });
-        }
-        auto pos         = r.key.find("__");
-        std::string type = pos == r.key.npos ? "" : r.key.substr(pos + 2);
-        char op          = type == "bool" ? 'b'
-                         : type == "time" ? 't'
-                         : type == "date" ? 'd'
-                                          : 'i';
-        field(op, label(r.key), r.group + "/" + r.key, r.value);
-    }
-    act("save", "Save settings");
-    page.layout();
-}
-void smsPage(std::string number = { }) {
-    beginView(View::Sms);
-    add('g', { "Phone" });
-    field('i', "Number", "number", number);
-    field('I', "Message", "body", "");
-    act("sendSms", "Send SMS");
-    act("dial", "Call");
-    page.layout();
-}
-void modesPage() {
-    beginView(View::Modes);
-    add('g', { "Modes" });
-    const char* names[] = { "Normal", "Bedtime", "Do not disturb" };
-    for (int i = 0; i < 3; ++i) {
-        act("mode" + std::to_string(i),
-            std::string(int(mode) == i ? " ▶" : "  ") + names[i]);
-    }
-    act("poweroff", "  Power off");
-    page.layout();
-}
-void stopMusic();
 unsigned settingNumber(const char* name, unsigned fallback, unsigned minimum, unsigned maximum) {
     auto value  = get(name);
     char* end   = nullptr;
@@ -302,135 +223,6 @@ void applySettings() {
     hw.modem.setMicrophone(enabled("microphone"));
     hw.modem.setCallVolume((quiet() || enabled("mute")) ? 0 : 4);
 }
-void filesPage();
-void saveSettings() {
-    if (request) {
-        say("Network request in progress");
-        return;
-    }
-    auto updated = settingsPath == "/device.ini" ? settings : documentSettings;
-    for (auto& r : updated) {
-
-        std::string v = page.values[r.group + "/" + r.key];
-        if (r.key.find("__bool") != v.npos) {
-            v = v.empty() ? "0" : "1";
-        }
-        if (v.find_first_of("\r\n") != v.npos) {
-            say("Values must fit one line");
-            return;
-        }
-        auto at = r.key.find("__int_");
-        if (at != r.key.npos) {
-            long lo, hi;
-            char* end;
-            long n = strtol(v.c_str(), &end, 10);
-            if (sscanf(r.key.substr(at + 6).c_str(), "%ld_%ld", &lo, &hi) != 2 || v.empty() || *end || n < lo || n > hi) {
-                say("Out of range: " + label(r.key));
-                return;
-            }
-        }
-        if (settingsPath == "/device.ini" && r.key == "endpoint" && endpointURL(v).empty()) {
-            say("Enter an HTTPS server URL");
-            return;
-        }
-        auto suffix      = r.key.find("__");
-        std::string type = suffix == r.key.npos ? "" : r.key.substr(suffix + 2);
-        if (type == "int" || type == "number" || type.rfind("number_", 0) == 0) {
-            char* end    = nullptr;
-            double value = strtod(v.c_str(), &end), lo, hi;
-            if (v.empty() || *end || !std::isfinite(value) || (type == "int" && v.find_first_of(".eE") != v.npos) || (sscanf(type.c_str(), "number_%lf_%lf", &lo, &hi) == 2 && (value < lo || value > hi))) {
-                say("Invalid number: " + label(r.key));
-                return;
-            }
-        }
-        if (type == "date" && !v.empty()) {
-            int year, month, day;
-            char tail;
-            bool valid       = sscanf(v.c_str(), "%4d-%2d-%2d%c", &year, &month, &day, &tail) == 3 && v.size() == 10 && v[4] == '-' && v[7] == '-' && month >= 1 && month <= 12 && day >= 1;
-            const int days[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
-            if (valid) {
-                int extra = month == 2 && year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-                valid     = day <= days[month - 1] + extra;
-            }
-            if (!valid) {
-                say("Use YYYY-MM-DD");
-                return;
-            }
-        }
-        if (type == "time" && !v.empty()) {
-            int h, m;
-            char tail;
-            if (v.size() != 5 || v[2] != ':' || sscanf(v.c_str(), "%2d:%2d%c", &h, &m, &tail) != 2 || h < 0 || h > 23 || m < 0 || m > 59) {
-                say("Use HH:MM");
-                return;
-            }
-        }
-        r.value = v;
-    }
-    if (!disk::save(settingsPath, disk::serialize(updated))) {
-        say("Settings write failed");
-        return;
-    }
-    if (settingsPath != "/device.ini") {
-        filesPage();
-        say("");
-        return;
-    }
-    std::string identity = get("endpoint") + "\n" + get("username");
-    settings             = std::move(updated);
-    if (identity != get("endpoint") + "\n" + get("username")) {
-        prefs.remove("token");
-        prefs.remove("userId");
-        token.clear();
-        unreadIds.clear();
-        negotiatedSmsRoom.clear();
-        userId.clear();
-        revision.clear();
-    }
-    ca.clear();
-    applySettings();
-    device();
-    say("");
-}
-std::string childPath(const std::string& name) {
-    return folder == "/" ? folder + name : folder + "/" + name;
-}
-constexpr size_t fileRows = height - 2;
-size_t fileTop() { return selected / fileRows * fileRows; }
-void filesPage() {
-    beginView(View::Files);
-    files.clear();
-    File dir = SD.open(folder.c_str());
-    if (!dir || !dir.isDirectory()) {
-        say("Cannot open folder on SD");
-        return;
-    }
-    for (File f = dir.openNextFile(); f && files.size() < 512;
-         f      = dir.openNextFile()) {
-        std::string n = f.name();
-        if (n != "." && n != ".." && disk::basenameOK(n)) {
-            files.push_back(n + (f.isDirectory() ? "/" : ""));
-        }
-    }
-    std::sort(files.begin(), files.end());
-    if (folder != "/") {
-        files.insert(files.begin(), "..");
-    }
-    if (selected >= files.size()) {
-        selected = 0;
-    }
-}
-bool audioFile(const std::string& s) {
-    auto p = s.rfind('.');
-    if (p == s.npos) {
-        return false;
-    }
-    auto e = s.substr(p);
-    for (auto& c : e) {
-        c = tolower(c);
-    }
-    return e == ".mp3" || e == ".wav";
-}
 void stopMusic() {
     if (music.decoder) {
         music.stop();
@@ -458,12 +250,7 @@ void play() {
     hw.io.set(board::leg::kAudioSelect, false);
     hw.io.set(board::leg::kAmplifier, true);
     if (view == View::Files) {
-        auto entry = std::find_if(files.begin(), files.end(), [&](const auto& name) {
-            return childPath(name) == p;
-        });
-        if (entry != files.end()) {
-            selected = entry - files.begin();
-        }
+        selectFile(p);
     }
     say("Playing " + p);
 }
@@ -495,7 +282,7 @@ void stopRing() {
     }
 }
 void startEdit(int id, std::string title, std::string value, bool multi,
-               bool hide = false) {
+               bool hide) {
     Editor next;
     if (!decode(value, next.text)) {
         say("Invalid UTF-8");
@@ -514,98 +301,9 @@ void startEdit(int id, std::string title, std::string value, bool multi,
     notice.clear();
     dirty = true;
 }
-void parentFolder() {
-    auto split = folder.rfind('/');
-    auto child = folder.substr(split + 1) + "/";
-    folder.resize(std::max<size_t>(1, split));
-    selected = 0;
-    filesPage();
-    auto entry = std::find(files.begin(), files.end(), child);
-    if (entry != files.end()) {
-        selected = entry - files.begin();
-    }
-}
-void openFile(bool edit) {
-    if (files.empty()) {
-        return;
-    }
-    auto name        = files[selected];
-    if (name == "..") {
-        if (!edit) {
-            parentFolder();
-        }
-        return;
-    }
-    std::string path = childPath(name);
-    if (name.back() == '/') {
-        if (edit) {
-            return;
-        }
-        folder   = path.substr(0, path.size() - 1);
-        selected = 0;
-        filesPage();
-        return;
-    }
-    if (!edit && name.size() > 4 && name.substr(name.size() - 4) == ".ini") {
-        std::string contents;
-        if (!disk::read(path, contents, 16384)) {
-            say("INI file too large or unreadable");
-            return;
-        }
-        documentSettings = disk::parse(contents);
-        documentTranslations.clear();
-        if (disk::read(path + ".tra", contents, 16384)) {
-            documentTranslations = disk::parse(contents);
-        }
-        settingsPath = path;
-        settingsPage();
-        return;
-    }
-    if (audioFile(name) && !edit) {
-        playlist.clear();
-        for (size_t i = selected; i < files.size(); ++i) {
-            if (audioFile(files[i])) {
-                playlist.push_back(childPath(files[i]));
-            }
-        }
-        track = 0;
-        play();
-        return;
-    }
-    if (edit) {
-        Editor next;
-        bool trimmed = false;
-        if (!disk::readText(path, next.text, trimmed)) {
-            say("Cannot open UTF-8 editor");
-            return;
-        }
-        next.multi = true;
-        editor     = std::move(next);
-        filename   = path;
-        editId     = -2;
-        editTitle  = name;
-        editing    = true;
-        secret     = false;
-        dirty      = true;
-        if (trimmed) {
-            say("Trimmed to 1M characters");
-        }
-        return;
-    }
-    if (!reader.open(path)) {
-        say("Cannot read UTF-8 text or save position");
-        return;
-    }
-    beginView(View::Reader);
-}
 void commitEdit() {
-    if (editId == -2) {
-        if (!disk::saveText(filename, editor.text)) {
-            say("Save failed");
-            return;
-        }
-        editor = Editor { };
-        filesPage();
+    if (editId < 0) {
+        commitFileEdit();
         return;
     }
     if (view == View::Web && editor.text.size() > 32000) {
@@ -613,25 +311,12 @@ void commitEdit() {
         return;
     }
     auto v = encode(editor.text);
-    if (editId == -1) {
-        if (!disk::basenameOK(v) || disk::exists(childPath(v))) {
-            say("Use a new ASCII filename");
-            return;
-        }
-        if (!disk::save(childPath(v), "")) {
-            say("Create failed");
-            return;
-        }
-        filesPage();
-
-    } else {
-        auto& r = page.records[editId];
-        notice.clear();
-        page.values[r.args[1]] = v;
-        page.layout();
-        editing = false;
-        keyboard.untoggleAllKeys();
-    }
+    auto& r = page.records[editId];
+    notice.clear();
+    page.values[r.args[1]] = v;
+    page.layout();
+    editing = false;
+    keyboard.untoggleAllKeys();
     editor = Editor { };
     dirty  = true;
 }
@@ -766,21 +451,6 @@ bool startRequest(Job kind, Fields fields) {
     }
     return true;
 }
-void webHome() {
-    ca.clear();
-    autoOpen = false;
-    if (token.empty()) {
-        startRequest(Job::Login, {
-                                     {       "op",         "login" },
-                                     {     "user", get("username") },
-                                     { "password", get("password") }
-        });
-    } else {
-        startRequest(Job::Page, {
-                                    { "op", "open" }
-        });
-    }
-}
 void complete() {
     if (!request || !request->done.load()) {
         return;
@@ -807,13 +477,7 @@ void complete() {
         dirty = true;
     }
     if (rep.code == 401 && job != Job::Poll) {
-        token.clear();
-        unreadIds.clear();
-        negotiatedSmsRoom.clear();
-        userId.clear();
-        revision.clear();
-        prefs.remove("userId");
-        prefs.remove("token");
+        clearSession();
         if (job != Job::Login) {
             if (r->detached) {
                 return;
@@ -854,13 +518,7 @@ void complete() {
     }
     if (job == Job::Page) {
         if (rep.code == 204 && r->fields["route"] == "op=logout") {
-            prefs.remove("token");
-            prefs.remove("userId");
-            token.clear();
-            unreadIds.clear();
-            negotiatedSmsRoom.clear();
-            userId.clear();
-            revision.clear();
+            clearSession();
             if (!r->detached) {
                 device();
             }
@@ -961,171 +619,6 @@ void complete() {
                                 { "op", "open" }
     });
 }
-std::string plain(std::string s) {
-    for (char& c : s) {
-        if ((unsigned char)c < 32) {
-            c = ' ';
-        }
-    }
-    return s;
-}
-std::string
-firstFile(const char* dir,
-          const std::function<bool(const std::string&)>& eligible = { }) {
-    File root = SD.open(dir);
-    for (File f = root.openNextFile(); f; f = root.openNextFile()) {
-        std::string n = f.name();
-        if (!f.isDirectory() && n.size() == 36 && n.substr(32) == ".ini" && n.substr(0, 32).find_first_not_of("0123456789abcdef") == n.npos && (!eligible || eligible(n))) {
-            return n;
-        }
-    }
-    return { };
-}
-std::string randomId() {
-    char s[33];
-    snprintf(s, sizeof(s), "%08lx%08lx%08lx%08lx", (unsigned long)esp_random(),
-             (unsigned long)esp_random(), (unsigned long)esp_random(),
-             (unsigned long)esp_random());
-    return s;
-}
-SmsMessage pendingSms;
-bool haveSms = false;
-void inbox() {
-    if (!haveSms) {
-        haveSms = hw.modem.pollSms(pendingSms);
-    }
-    if (!haveSms) {
-        return;
-    }
-    std::string id   = randomId(),
-                data = "[message]\nid=" + id + "\nprotocol=sms\nsender=" + plain(pendingSms.phone) + "\ntimestamp=" + std::to_string(pendingSms.timestamp) + "\n\n[body]\n" + pendingSms.body;
-    if (disk::save("/incomming/" + id + ".ini", data)) {
-        haveSms = false;
-        flashMessage();
-    } else {
-        say("Cannot store incoming SMS");
-    }
-}
-void queues() {
-    if (mode != Mode::Normal || !modal.empty() || editing || incomingCall || activeCall || kbdLocked || request || !sdOK) {
-        return;
-    }
-    std::string n = firstFile("/incomming"), data;
-    if (!n.empty()) {
-        std::string p = "/incomming/" + n;
-        if (!disk::read(p, data, 32768)) {
-            return;
-        }
-        auto at = data.find("\n[body]\n");
-        if (at == data.npos) {
-            say("Invalid SMS file");
-            return;
-        }
-        std::string dest  = get("endpoint") + "\naccount=" + get("username") + "\nroom=@sms";
-        std::string clean = data.substr(0, at) + "\nendpoint=" + dest + "\n[body]\n" + plain(data.substr(at + 8));
-        dialog(
-            std::string("Save to your SMS room?\n") + data.substr(at + 8),
-            [p, n, clean]() {
-                if (disk::save("/outgoing/" + n, clean) && SD.remove(p.c_str())) {
-                    say("");
-                } else {
-                    say("Queue write failed");
-                }
-            },
-            [p]() {
-                if (!SD.remove(p.c_str())) {
-                    say("Delete failed");
-                }
-            });
-        return;
-    }
-    if (negotiatedSmsRoom.empty() || token.empty() || !networkReady()) {
-        return;
-    }
-    std::string expected = "\nendpoint=" + get("endpoint") + "\naccount=" + get("username") + "\nroom=";
-    size_t binding = 0, body = 0, sender = 0;
-    n = firstFile("/outgoing", [&](const std::string& candidate) {
-        auto path = "/outgoing/" + candidate;
-        if (!disk::read(path, data, 32768)) {
-            return false;
-        }
-        body   = data.find("\n[body]\n");
-        sender = data.find("\nsender=");
-        if (body == data.npos || sender >= body) {
-            return false;
-        }
-        binding = data.rfind(expected, body);
-        return binding != data.npos && binding + expected.size() <= body;
-    });
-    if (n.empty()) {
-        return;
-    }
-    outFile          = "/outgoing/" + n;
-    std::string room = data.substr(binding + expected.size(), body - binding - expected.size());
-    if (room != "@sms" && room != negotiatedSmsRoom) {
-        if (room.empty() || room.find_first_not_of("0123456789") != room.npos) {
-            say("Invalid SMS destination");
-            return;
-        }
-        std::string migrated = data.substr(0, binding + expected.size()) + "@sms" + data.substr(body);
-        dialog("Move queued SMS from room " + room + " to your SMS room?",
-               [path = outFile, migrated]() {
-                   if (!disk::save(path, migrated)) {
-                       say("SMS queue write failed");
-                   }
-               });
-        return;
-    }
-    sender += 8;
-    std::string phone = data.substr(sender, data.find('\n', sender) - sender);
-    startRequest(Job::Forward, {
-                                   { "route", "op=sms_import" },
-                                   { "room_id", negotiatedSmsRoom },
-                                   { "title", "SMS " + phone },
-                                   { "body", data.substr(body + 8) },
-                                   { "sms_receipt", n.substr(0, 32) }
-    });
-}
-void draw();
-void powerOff() {
-    if (request || haveSms || hw.modem.hasPendingSms() || incomingCall || activeCall || hw.modem.state() == ModemState::Dialing) {
-        say("Device busy. Try again.");
-        return;
-    }
-    uint8_t address = 0, id, input=0, control;
-    for (auto chip : { board::i2c::kChargerSy6970, board::i2c::kChargerBq25896 }) {
-        if (hw.bus.readRegister(chip, 0x14, id) && ((id >> 3) & 7) == (chip == board::i2c::kChargerSy6970 ? 1 : 0)) {
-            address = chip;
-            break;
-        }
-    }
-    if (!address || !hw.bus.readRegister(address, 0x11, input) || !hw.bus.readRegister(address, 0x09, control)) {
-        say("Charger unavailable");
-        return;
-    }
-    if (input & 0x80) {
-        say("Power off was blockes. Try again.");
-        return;
-    }
-    say("Powering off...");
-    draw();
-    stopMusic();
-    resumePlaylist = notificationPending = false;
-    hw.modem.shutdown();
-    auto start = millis();
-    while (hw.modem.state() != ModemState::Off && millis() - start < 15000) {
-        hw.modem.poll();
-        delay(10);
-    }
-    if (hw.modem.state() == ModemState::Off && hw.bus.readRegister(address, 0x11, input) && !(input & 0x80)) {
-        // Both MAX charger variants use REG09[5] for BATFET disable; clear the delay bit.
-        if (hw.bus.writeRegister(address, 0x09, (control & ~0x08) | 0x20)) {
-            delay(1000);
-        }
-    }
-    applySettings();
-    say("Power off failed; check USB");
-}
 int wifiPercent() {
     if (WiFi.status() != WL_CONNECTED) {
         return -1;
@@ -1133,57 +626,6 @@ int wifiPercent() {
     return std::clamp(2 * (int(WiFi.RSSI()) + 100), 0, 100);
 }
 
-std::string percent(int value) {
-    return value < 0 ? "unavailable" : std::to_string(value) + "%";
-}
-
-int freePercent(uint64_t available, uint64_t total) {
-    return total && available <= total ? int((available * 100 + total / 2) / total) : -1;
-}
-
-const char* modemStatus(ModemState state) {
-    switch (state) {
-    case ModemState::Off:          return "off";
-    case ModemState::PoweringOn:   return "starting";
-    case ModemState::Initializing: return "initializing";
-    case ModemState::Registering:  return "registering";
-    case ModemState::Ready:        return hw.modem.inRegisteredSleep() ? "registered, asleep" : "registered";
-    case ModemState::Dialing:      return "dialing";
-    case ModemState::RingingIn:    return "ringing";
-    case ModemState::InCall:       return "in call";
-    case ModemState::Error:        return "error";
-    }
-    return "unknown";
-}
-
-void refreshInfo() {
-    auto sdTotal = sdOK ? SD.totalBytes() : 0;
-    auto sdUsed  = sdTotal ? SD.usedBytes() : 0;
-    auto wifi    = wifiPercent();
-    std::vector<std::string> rows {
-        "Battery: " + percent(battery) + (charging ? " (charging)" : ""),
-        "Internal RAM free: " + percent(freePercent(ESP.getFreeHeap(), ESP.getHeapSize())),
-        "PSRAM free: " + percent(freePercent(ESP.getFreePsram(), ESP.getPsramSize())),
-        "SD free: " + percent(freePercent(sdTotal - sdUsed, sdTotal)),
-        "Wi-Fi: " + (wifi >= 0 ? percent(wifi) : std::string(WiFi.getMode() == WIFI_OFF ? "off" : "disconnected")),
-        "Cell signal: " + percent(hw.modem.signalPercent()),
-        std::string("Modem: ") + modemStatus(hw.modem.state()),
-        "CPU: " + std::to_string(getCpuFrequencyMhz()) + " MHz",
-        std::string("Mode: ") + (quiet() ? "Do not disturb" : radiosAllowed() ? "Normal"
-                                                                              : "Bedtime"),
-        "Polling: " + (mode != Mode::Normal ? std::string("paused") : pollInterval ? std::to_string(pollInterval / 1000) + " s"
-                                                                                   : "on home entry"),
-        std::string("Bluetooth: ") + (btOn ? "on" : "off"),
-        std::string("GPS: ") + (radiosAllowed() && enabled("gps") ? "on" : "off") + "   LoRa: " + (radiosAllowed() && enabled("lora") ? "on" : "off"),
-        std::string("Motion sensor: ") + (enabled("gyroscope") ? "on" : "off"),
-        std::string("Sound: ") + (enabled("mute") ? "muted" : "on"),
-        "Unread: " + std::to_string(unread)
-    };
-    if (rows != infoRows) {
-        infoRows = std::move(rows);
-        dirty    = true;
-    }
-}
 
 void activate(int id) {
     if (id < 0 || size_t(id) >= page.records.size()) {
@@ -1215,89 +657,21 @@ void activate(int id) {
         return;
     }
     std::string target = a[0];
-    if (view == View::Web) {
-        if (target.rfind("tel:", 0) == 0 || target.rfind("sms:", 0) == 0) {
-            auto number = target.substr(4);
-            bool dial   = target[0] == 't';
-            dialog((dial ? "Dial " : "Compose SMS to ") + number + "?",
-                   [number, dial]() {
-                       if (dial) {
-                           stopMusic();
-                           say(hw.modem.dial(number) ? "Dialing" : "Call unavailable");
-                       } else {
-                           smsPage(number);
-                       }
-                   });
-            return;
+    switch (view) {
+    case View::Web: webAction(target, a[1]); break;
+    case View::Device: openDeviceApp(target); break;
+    case View::Modes: modeAction(target); break;
+    case View::Settings:
+        if (target == "save") {
+            dialog("Save settings?", saveSettings);
         }
-        auto send = [target]() {
-            Fields f   = page.values;
-            f["route"] = target;
-            startRequest(Job::Page, std::move(f));
-        };
-        if (enabled("confirm_submit")) {
-            dialog(a[1] + "?", send);
-        } else {
-            send();
+        break;
+    case View::Sms:
+        if (target == "sendSms" || target == "dial") {
+            phoneAction(target, a[1]);
         }
-        return;
-    }
-    if (view == View::Modes && target == "poweroff") {
-        dialog("Power off the device?", powerOff);
-        return;
-    }
-    if (view == View::Modes && target.size() == 5 && target.compare(0, 4, "mode") == 0) {
-        if (request) {
-            say("Request active. Try again.");
-            return;
-        }
-        mode = static_cast<Mode>(target[4] - '0');
-        prefs.putUChar("mode", static_cast<uint8_t>(mode));
-        applySettings();
-        modesPage();
-        return;
-    }
-    if (target == "usb") {
-        dialog("Share the entire SD card with the computer? Calls and apps pause.", []() {
-            if (!sdOK || request || haveSms || incomingCall || activeCall || hw.modem.state() == ModemState::Dialing) {
-                say(sdOK ? "Device busy. Try again." : "No SD card mounted");
-                return;
-            }
-            stopMusic();
-            hw.font.close();
-            SD.end();
-            usbDrive::nextBoot = usbDrive::bootTag;
-            ESP.restart();
-        });
-    } else if (target == "info") {
-        beginView(View::Info);
-        refreshInfo();
-    } else if (target == "modes") {
-        modesPage();
-    } else if (target == "settings") {
-        settingsPath = "/device.ini";
-        settingsPage();
-    } else if (target == "web") {
-        webHome();
-    } else if (target == "files") {
-        folder   = "/documents";
-        selected = 0;
-        filesPage();
-    } else if (target == "sms") {
-        callMinimized = false;
-        smsPage();
-    } else if (target == "save") {
-        dialog("Save settings?", saveSettings);
-    } else if (target == "sendSms" || target == "dial") {
-        std::string number = page.values["number"], body = page.values["body"];
-        dialog(a[1] + " " + number + "?", [number, body, target]() {
-            if (target == "dial") {
-                stopMusic();
-                say(hw.modem.dial(number) ? "Dialing" : "Call unavailable");
-            } else {
-                say(hw.modem.sendSms(number, body) ? "" : "SMS unavailable");
-            }
-        });
+        break;
+    default: break;
     }
 }
 //                     abcdefghijklmnopqrstuvwxyz
@@ -1358,7 +732,7 @@ void key(uint32_t c) {
                 lockedText = readLockScreen([&]() { return file.read(); });
             }
             if (lockedText.empty()) {
-                lockedText = U"Keyboard locked";
+                lockedText = U" Keyboard locked";
             }
         } else {
             Text().swap(lockedText);
@@ -1474,66 +848,17 @@ void key(uint32_t c) {
         return;
     }
     if (view == View::Reader) {
-        if (c == '\b' || c == 27) {
-            filesPage();
-            auto entry = std::find_if(files.begin(), files.end(), [&](const auto& name) {
-                return childPath(name) == reader.path;
-            });
-            if (entry != files.end()) {
-                selected = entry - files.begin();
-            }
-            return;
-        }
-        if (c == ' ' || c == previous) {
-            if (!reader.turn(c == previous)) {
-                say("Read failed");
-            }
-        }
-        return;
-    }
-    if (c == 27) {
-        if (view == View::Files && folder != "/") {
-            parentFolder();
-        } else {
-            stopMusic();
-            device();
-        }
+        readerKey(c);
         return;
     }
     if (view == View::Files) {
-        if (c == 'n' || c == 'N') {
-            startEdit(-1, "New filename", "", false);
-            return;
-        }
-        if (c == ' ' || c == previous || c == up || c == down) {
-            if (!files.empty()) {
-                selected = (selected + ((c == ' ' || c == down) ? 1 : files.size() - 1)) % files.size();
-            }
-            return;
-        }
-        if (c == 'e' || c == 'E') {
-            openFile(true);
-            return;
-        }
-        if (c == '\r') {
-            openFile(false);
-            return;
-        }
-        if (c == 8 && !files.empty()) {
-            std::string n = files[selected];
-            if (n == ".." || n.back() == '/') {
-                say("Select a regular file");
-                return;
-            }
-            dialog("Delete " + n + "?", [n]() {
-                bool done = SD.remove((childPath(n)).c_str());
-                filesPage();
-                if (!done) {
-                    say("Delete failed");
-                }
-            });
-            return;
-        }
+        filesKey(c);
+        return;
+    }
+    if (c == 27) {
+        stopMusic();
+        device();
+        return;
     }
     if (c == ' ' || c == previous || c == up || c == down) {
         page.scroll(c == ' ' || c == down ? 1 : -1);
@@ -1621,13 +946,7 @@ void touchInput(ui::Input in) {
         return;
     }
     if (view == View::Files && x > 0 && x < 29) {
-        if (y >= 4 && y < footer) {
-            size_t i = fileTop() + y - 4;
-            if (i < files.size()) {
-                selected = i;
-                openFile(false);
-            }
-        }
+        filesTouch(y);
         return;
     }
     if (x == 0 || x == 29) {
@@ -1644,7 +963,7 @@ void line(int y, const Text& t, bool inv = false) {
         hw.cell(x, y, (x < int(t.size()) ? t[x] : U' ') | (inv ? inverse : 0));
     }
 }
-void line(int y, const std::string& str, bool inv = false) {
+void line(int y, const std::string& str, bool inv) {
     static Text t;
     decode(str, t);
     line(y, t, inv);
@@ -1735,10 +1054,11 @@ void draw() {
         if (callVisible()) {
             drawDialog((incomingCall ? "Incoming call\n" : "Call connected\n") + caller, "Unlock for call controls");
         } else {
-            for (size_t i = 0; i < lockedText.size(); ++i) {
+            for (size_t i = 1; i < lockedText.size(); ++i) {
                 hw.cell(i % width, i / width, lockedText[i]);
             }
         }
+        hw.cell(0, 0, lockUnreadGlyph(unread));
         line(footer, "Alt + Enter to unlock", true);
         hw.display.endFrame();
         return;
@@ -1809,27 +1129,17 @@ void draw() {
         }
         line(footer, "⎈↲ save | ⎈⇦ exit", true);
     } else if (view == View::Info) {
-        line(2, "Info", true);
-        for (size_t i = 0; i < infoRows.size() && 3 + i < footer; ++i) {
-            line(3 + i, infoRows[i]);
-        }
-        line(footer, "Q 🏠", true);
+        drawInfo();
     } else if (view == View::Files) {
-        line(2, folder, true);
-        line(3, "↲ open  N new  E edit  ⇦ del");
-        for (size_t i = fileTop(); i < files.size() && i < fileTop() + fileRows;
-             ++i) {
-            line(4 + i - fileTop(), files[i], i == selected);
-        }
-        line(footer, files.size() > 1 ? scrollFooterText()+" | Q 🏠" : "Q 🏠", true);
+        drawFiles();
     } else {
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int i      = y * width + x;
-                char32_t c = view == View::Reader
-                               ? (size_t(i) < reader.visible.size() ? reader.visible[i] : ' ')
-                               : page.cell(x, y);
-                hw.cell(x, y + 2, c);
+        if (view == View::Reader) {
+            drawReader();
+        } else {
+            for (int y = 0; y < height; ++y) {
+                for (int x = 0; x < width; ++x) {
+                    hw.cell(x, y + 2, page.cell(x, y));
+                }
             }
         }
         line(footer,
@@ -1837,34 +1147,18 @@ void draw() {
                  ? (request->cellular ? "Connecting over cellular..."
                                       : "Connecting over Wi-Fi...")
              : view == View::Reader
-                 ? (reader.next || !reader.history.empty() ? "Del Files | SPC ⏷ ⍙SPC ⏶ | Q 🏠"
-                                                           : "Del Files | Q 🏠")
+                 ? readerFooter()
              : page.cells.size() > width * height ? scrollFooterText() + " | Q 🏠"
                                                   : "Q 🏠",
              true);
     }
     hw.display.endFrame();
 }
-} // namespace
+} // namespace client
+
+using namespace client;
 void setup() {
-    usbDrive::running  = esp_reset_reason() == ESP_RST_SW && usbDrive::nextBoot == usbDrive::bootTag;
-    usbDrive::nextBoot = 0;
-    if (usbDrive::running) {
-        hw.begin(false);
-        hw.display.beginFrame();
-        line(0, "USB drive", true);
-        line(3, "Connect USB to your computer.");
-        line(5, "Eject the card on the computer");
-        line(6, "before unplugging or resetting.");
-        hw.display.endFrame();
-        if (!usbDrive::begin()) {
-            hw.display.beginFrame();
-            line(0, "USB drive", true);
-            line(3, "USB or SD setup failed.");
-            line(5, "Press Enter to return.");
-            hw.display.endFrame();
-            usbDrive::ejected.store(true);
-        }
+    if (beginUsbMode()) {
         return;
     }
     Serial.begin(115200);
@@ -2029,28 +1323,7 @@ void lockedStandby(uint32_t now) {
 }
 
 void loop() {
-    if (usbDrive::running) {
-        static bool showedExit      = false;
-        static bool readyOnLastLoop = false;
-        bool ready                  = usbDrive::ejected.load();
-        if (ready && !showedExit) {
-            if (usbDrive::sectors && usbDrive::deviceReady) {
-                hw.display.beginFrame();
-                line(0, "USB drive", true);
-                line(3, "SD card ejected.");
-                line(5, "Press Enter to return.");
-                hw.display.endFrame();
-            }
-            showedExit = true;
-        }
-        board::KeyEvent event;
-        while (hw.keys.next(event)) {
-            if (ready && readyOnLastLoop && event.pressed && keyboard.press(event.code) == '\r') {
-                ESP.restart();
-            }
-        }
-        readyOnLastLoop = ready;
-        delay(20);
+    if (serviceUsbMode()) {
         return;
     }
     uint32_t now = millis();

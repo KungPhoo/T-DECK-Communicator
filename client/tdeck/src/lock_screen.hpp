@@ -1,12 +1,17 @@
 #pragma once
 #include "terminal.hpp"
 
+constexpr char32_t lockUnreadGlyph(int unread) {
+    return unread != 0 ? U'🔔' : U' ';
+}
+
+// Cell (0, 0) is reserved for the unread indicator.
 // Read only the visible page. Delaying the wrap until the next character
 // keeps a newline following an exactly full row from adding an empty row.
 template <class ReadByte>
 term::Text readLockScreen(ReadByte readByte) {
     term::Text cells, scalar;
-    int x = 0, y = 0;
+    int x = 1, y = 0;
     bool first      = true;
     bool previousCR = false;
     while (y < term::footer) {
