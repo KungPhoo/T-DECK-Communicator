@@ -189,6 +189,7 @@ void A7682EDriver::begin() {
   cmtiPending_.clear();
   drainInboxPending_ = false;
   netlight_ = NetlightState::Unknown;
+  netlightReport_ = "waiting for modem";
   log("Modem: switched on");
 }
 
@@ -198,6 +199,7 @@ void A7682EDriver::begin() {
 // and written only when it differs.
 void A7682EDriver::onRestart() {
   netlight_ = NetlightState::Unknown;
+  netlightReport_ = "waiting for modem";
   ++restarts_;
   log("Modem restarted by itself (" + std::to_string(restarts_) +
       " since start)");
@@ -1296,9 +1298,12 @@ void A7682EDriver::step(const char *line, at::LineType type) {
   case Job::Netlight:
     if (!line) {
       sentNetlight_ = wantNetlight_;
-      send(sentNetlight_ ? "AT+CNETLIGHT=1" : "AT+CNETLIGHT=0");
+      netlightReport_ = sentNetlight_ ? "AT+CNETLIGHT=1" : "AT+CNETLIGHT=0";
+      send(netlightReport_.c_str());
       expect(config_.commandTimeoutMs);
     } else if (answered) {
+      netlightReport_ += " ";
+      netlightReport_ += line;
       finishJob(type == at::LineType::Ok);
     }
     return;
@@ -1344,6 +1349,9 @@ void A7682EDriver::step(const char *line, at::LineType type) {
 
 // A command that got no answer in time ends its job, not the device.
 void A7682EDriver::timedOut() {
+  if (job_ == Job::Netlight) {
+    netlightReport_ += " timeout";
+  }
   if (job_ == Job::DataBearer && stepIndex_ == 2) {
     // The radio is off and CFUN=0 did not answer: switch it on regardless.
     stepIndex_ = 3;
@@ -2232,6 +2240,7 @@ void A7682EDriver::shutdown() {
 }
 
 void A7682EDriver::finishPowerOff() {
+  netlightReport_ = "modem off";
   transport_.setDtr(false);
   transport_.power(false);
   setState(ModemState::Off);

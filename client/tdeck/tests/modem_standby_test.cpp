@@ -65,6 +65,7 @@ int main() {
     modem.begin();
     until([&] { return modem.canLendSerial(); });
     until([&] { return port.ledWrites == "0" && modem.canLendSerial(); });
+    assert(modem.netlightReport() == "AT+CNETLIGHT=0 OK");
     modem.setNotificationLed(true);
     until([&] { return port.ledWrites == "01" && modem.canLendSerial(); });
     modem.sleep();
@@ -88,6 +89,7 @@ int main() {
     modem.wake();
     until([&] { return modem.canLendSerial(); });
     assert(!port.dtr && port.ledWrites == "010");
+    assert(modem.netlightReport() == "AT+CNETLIGHT=0 ERROR");
     modem.setNotificationLed(true);
     sleep();
     assert(port.ledWrites == "010");
