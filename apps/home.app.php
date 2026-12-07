@@ -1,7 +1,11 @@
 <?php
 namespace apps\home;
 function renderRoomHeader($ctx){
-    \line_input('peer','Username or @app');\line_input('name','Room name (optional)');\action('new_room','Open or create room');
+    \p(\b("Add User"));
+    \br();
+    \line_input('peer','Username or @app');
+    \line_input('name','Room name (optional)');
+    \action('new_room','Open or create room');
 }
 function renderRoomList($ctx){
     $previous=null;

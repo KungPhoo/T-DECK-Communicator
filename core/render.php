@@ -93,6 +93,7 @@ function native_command(string $id, string ...$fields): void {
 function nativeBold($str){
     $bstr='░';
     foreach (mb_str_split($str) as $char) {
+        if($char == ' ') {$char = '░';}
         $bstr=$bstr.$char.'░';
     }
     return $bstr;

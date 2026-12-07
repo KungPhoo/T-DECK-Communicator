@@ -29,7 +29,7 @@ function renderRoomList($ctx){
             \nav(\local_time($m['last_changed_at']).' · '.mb_substr($m['text'],0,64),
                 ['op'=>'read','room_id'=>$room,'message_id'=>$m['id']]);
         },['thread'=>$thread]);
-        \room_link(\tr('All conversations'),$room);
+        \room_link(\tr('🔙SMS'),$room);
         return;
     }
     \page_rows("SELECT MIN(sender) AS sender,MAX(id) AS id,COUNT(*) AS total FROM ($sql) s
@@ -48,7 +48,9 @@ function renderMessage($ctx,$m){
     if($phone===''){
         return;
     }
+
     \node('action',\href('sms:'.$phone,\tr('Reply')));
+    
     if(!isset(\contact_names($ctx['user_id'])[$phone])){
         \nav(\tr('Add new contact'),['op'=>'open','room_id'=>\room_for($ctx['user_id'],'contacts'),'contact_sms'=>$m['id']]);
     }

@@ -1,6 +1,12 @@
 <?php
 namespace apps\contacts;
+
 function renderRoomHeader($ctx){
+
+}
+
+
+function renderRoomFooter($ctx){
     $phone='';
     if($source=\number('contact_sms')){
         $sms=\first('SELECT title FROM messages WHERE room_id=? AND id=?',[\room_for($ctx['user_id'],'sms'),$source]);
@@ -8,8 +14,14 @@ function renderRoomHeader($ctx){
             $phone=\dial_number(\sms_sender($sms));
         }
     }
-    \line_input('fn','Full name');\line_input('tel','Phone',$phone);\line_input('email','Email');\line_input('org','Organization');
-    \text_input('note','Note');\line_input('linked_user','Communicator username (optional)');\action('app.add','Add contact');
+
+    \group("Add new Contact");
+    \line_input('fn','Full name');\line_input('tel','Phone',$phone);
+    \line_input('email','Email');
+    \line_input('org','Organization');
+    \text_input('note','Note');
+    \line_input('linked_user','Communicator username (optional)');
+    \action('app.add','Add contact');
 }
 function handleEvent($ctx,$e){
     if($e['type']!=='action')return;
