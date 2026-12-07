@@ -35,6 +35,7 @@ void refreshInfo() {
     auto sdUsed  = sdTotal ? SD.usedBytes() : 0;
     auto wifi    = wifiPercent();
     std::vector<std::string> rows {
+        hw.modem.netlightReport(),
         "Battery: " + percent(battery) + (charging ? " (charging)" : ""),
         "Internal RAM free: " + percent(freePercent(ESP.getFreeHeap(), ESP.getHeapSize())),
         "PSRAM free: " + percent(freePercent(ESP.getFreePsram(), ESP.getPsramSize())),
@@ -42,7 +43,7 @@ void refreshInfo() {
         "Wi-Fi: " + (wifi >= 0 ? percent(wifi) : std::string(WiFi.getMode() == WIFI_OFF ? "off" : "disconnected")),
         "Cell signal: " + percent(hw.modem.signalPercent()),
         std::string("Modem: ") + modemStatus(hw.modem.state()),
-        "CPU: " + std::to_string(getCpuFrequencyMhz()) + " MHz",
+        "CPU: " + std::to_string(getCpuFrequencyMhz()) + " MHz   Unread: " + std::to_string(unread),
         std::string("Mode: ") + (quiet() ? "Do not disturb" : radiosAllowed() ? "Normal"
                                                                               : "Bedtime"),
         "Polling: " + (mode != Mode::Normal ? std::string("paused") : pollInterval ? std::to_string(pollInterval / 1000) + " s"
@@ -50,8 +51,7 @@ void refreshInfo() {
         std::string("Bluetooth: ") + (btOn ? "on" : "off"),
         std::string("GPS: ") + (radiosAllowed() && enabled("gps") ? "on" : "off") + "   LoRa: " + (radiosAllowed() && enabled("lora") ? "on" : "off"),
         std::string("Motion sensor: ") + (enabled("gyroscope") ? "on" : "off"),
-        std::string("Sound: ") + (enabled("mute") ? "muted" : "on"),
-        "Unread: " + std::to_string(unread)
+        std::string("Sound: ") + (enabled("mute") ? "muted" : "on")
     };
     if (rows != infoRows) {
         infoRows = std::move(rows);
