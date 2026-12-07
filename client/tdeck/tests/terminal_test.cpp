@@ -45,9 +45,17 @@ int main(int argc, char** argv) {
                {  "text",              "ü +%" }
     })
            == "route=op%3Dread%26room_id%3D3&text=%C3%BC%20%2B%25");
+    assert(p.parse("g\tTest\035a\tone\tYes\035h\tid\t1\035a\ttwo\tNo\035a\tthree\tGo\035a\tfour\tLonger label\035n\035a\tfive\tX\035n\035n\035a\tsix\tY\035"));
+    assert(p.controls[0].row == p.controls[1].row);
+    assert(p.controls[2].row == p.controls[0].row);
+    assert(p.controls[1].x == p.controls[0].x + p.controls[0].length + 1);
+    assert(p.controls[3].row == p.controls[2].row + 1);
+    assert(p.controls[4].row == p.controls[3].row + 1);
+    assert(p.controls[5].row == p.controls[4].row + 2);
+    assert(p.shortcut('A') == int(p.controls[1].record));
     wire.clear();
     for (int i = 0; i < 1000; ++i) {
-        wire += "a\top=open\tItem\035n\035";
+        wire += "a\top=open\tA long action label\035n\035";
     }
     assert(p.parse(wire) && p.clipped && p.cells.size() == width * maxRows);
     p.scroll(1);
@@ -100,7 +108,9 @@ int main(int argc, char** argv) {
         std::string data { std::istreambuf_iterator<char>(input), { } };
         assert(p.parse(data));
         assert(p.values.at("room_id") == "17" && p.values.at("title") == "Tea 🫖");
-        assert(p.records.front().op == 'g' && p.controls.size() == 3);
+        assert(p.records.front().op == 'g' && p.controls.size() == 5);
+        assert(p.controls[2].row == p.controls[3].row);
+        assert(p.controls[4].row == p.controls[3].row + 1);
         assert(std::find(p.cells.begin(), p.cells.end(), U'╰') != p.cells.end());
     }
     std::cout << "Terminal checks passed\n";

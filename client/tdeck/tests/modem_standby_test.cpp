@@ -4,11 +4,21 @@
 class ModemPort : public AtTransport {
 public:
     void write(const char* data, size_t size) override {
+        if (size == 1 && data[0] == '\x1a') {
+            input += failSubmit ? "+CMS ERROR: 304\r\n" : "+CMGS: 7\r\nOK\r\n";
+            command.clear();
+            return;
+        }
         command.append(data, size);
         if (command.size() < 2 || command.substr(command.size() - 2) != "\r\n") {
             return;
         }
         command.resize(command.size() - 2);
+        if (command.rfind("AT+CMGS=", 0) == 0) {
+            input += "> ";
+            command.clear();
+            return;
+        }
         if (command == "AT+CNETLIGHT=0" || command == "AT+CNETLIGHT=1") {
             assert(!dtr);
             ledWrites += command.back();
@@ -46,7 +56,7 @@ public:
     void setDtr(bool high) override { dtr = high; }
     std::string command, input;
     std::string ledWrites;
-    bool rejectLed = false;
+    bool rejectLed = false, failSubmit = false;
     unsigned inboxScans = 0;
     uint32_t clock = 0;
     bool dtr = false, shutdownSent = false;
@@ -66,6 +76,18 @@ int main() {
     until([&] { return modem.canLendSerial(); });
     until([&] { return port.ledWrites == "0" && modem.canLendSerial(); });
     assert(modem.netlightReport() == "AT+CNETLIGHT=0 OK");
+    assert(modem.sendSms("+123456", std::string(200, 'a')));
+    auto first = modem.lastQueuedSms();
+    assert(modem.smsQueued(first) && modem.lastSentSms() != first);
+    until([&] { return !modem.smsQueued(first); });
+    assert(modem.lastSentSms() == first);
+    port.failSubmit = true;
+    assert(modem.sendSms("+123456", "test"));
+    auto second = modem.lastQueuedSms();
+    assert(first != second);
+    until([&] { return !modem.smsQueued(second); });
+    SmsFailure failure;
+    assert(modem.pollSendFailure(failure) && modem.lastSentSms() == first);
     modem.setNotificationLed(true);
     until([&] { return port.ledWrites == "01" && modem.canLendSerial(); });
     modem.sleep();

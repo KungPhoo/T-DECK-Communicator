@@ -8,6 +8,7 @@
 #include "network.hpp"
 #include "http_message.hpp"
 #include "terminal.hpp"
+#include "date_time_editor.hpp"
 #include "transport_choice.hpp"
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -30,6 +31,15 @@ Preferences prefs;
 Music music;
 Page page;
 Editor editor;
+static DateTimeEditor dateTimeEditor;
+static bool pickingDateTime = false;
+
+static std::tm currentTime() {
+    time_t stamp = time(nullptr);
+    std::tm now { };
+    gmtime_r(&stamp, &now);
+    return now;
+}
 Keyboard keyboard;
 disk::Ini settings, translations;
 View view = View::Device;
@@ -132,7 +142,7 @@ void beginView(View v) {
     homePollPending = v == View::Device;
     view    = v;
     page    = Page { };
-    editing = choosing = false;
+    editing = choosing = pickingDateTime = false;
     modal.clear();
     yes = { };
     no  = { };
@@ -141,8 +151,15 @@ void beginView(View v) {
     keyboard.untoggleAllKeys();
 }
 void add(char op, std::initializer_list<std::string> args) {
+    if (op != 'a' && op != 'h' && op != 'n' && op != 'g') {
+        auto previous = std::find_if(page.records.rbegin(), page.records.rend(),
+                                     [](const Record& r) { return r.op != 'h'; });
+        if (previous != page.records.rend() && previous->op == 'a') {
+            page.records.push_back({ 'n', { } });
+        }
+    }
     page.records.push_back({ op, args });
-    if (op != 'g' && op != 'h') {
+    if (op != 'g' && op != 'h' && op != 'a' && op != 'n') {
         page.records.push_back({ 'n', { } });
     }
 }
@@ -666,6 +683,14 @@ void activate(int id) {
         bool hide  = a[1].find("password") != std::string::npos;
         auto value = page.values[a[1]];
 
+        if (r.op == 'd' || r.op == 't') {
+            editId = id;
+            dateTimeEditor.open(r.op == 'd', value, currentTime());
+            pickingDateTime = editing = dirty = true;
+            notice.clear();
+            keyboard.untoggleAllKeys();
+            return;
+        }
         startEdit(id, a[0], value, r.op == 'I', hide);
         return;
     }
@@ -806,6 +831,25 @@ void key(uint32_t c) {
             modal.clear();
             yes = { };
             no  = { };
+        }
+        return;
+    }
+    if (pickingDateTime) {
+        if (c == 'q' || c == 'Q') {
+            home();
+            return;
+        }
+        auto result = dateTimeEditor.press(c, currentTime());
+        if (c == 27 || c == ok) {
+            keyboard.untoggleAllKeys();
+        }
+        if (result != DateTimeEditor::Result::Editing) {
+            if (result == DateTimeEditor::Result::Save) {
+                page.values[page.records[editId].args[1]] = dateTimeEditor.value();
+                page.layout();
+            }
+            pickingDateTime = editing = false;
+            keyboard.untoggleAllKeys();
         }
         return;
     }
@@ -1061,6 +1105,11 @@ void draw() {
                    : modal.rfind("Save to your SMS room?", 0) == 0
                        ? "↲ Save     N Delete"
                        : "↲ Confirm  N Decline");
+    } else if (pickingDateTime) {
+        int row = 2;
+        for (const auto& text : dateTimeEditor.rows()) {
+            line(row++, text);
+        }
     } else if (choosing) {
         line(2, "Select a character");
         for (size_t i = 0; i < symbols.size(); ++i) {
@@ -1344,6 +1393,7 @@ void loop() {
         }
         dirty = true;
     }
+    finishSmsSubmission();
     SmsFailure failure;
     if (hw.modem.pollSendFailure(failure)) {
         say("SMS failed " + failure.reason);

@@ -329,6 +329,14 @@ void Page::layout() {
             break;
         default: { // input
             bool button = r.op == 'a', box = r.op == 'b';
+            // Every control in a screenful needs a distinct keyboard shortcut.
+            constexpr size_t keyCount = sizeof(shortcuts) - 1;
+            if (controls.size() >= keyCount) {
+                int earliestRow = controls[controls.size() - keyCount].row + height;
+                while (y < earliestRow && !clipped) {
+                    nl();
+                }
+            }
             Text label = utf(a[button ? 1 : 0]);
             if (!button) {
                 write(label);
@@ -348,8 +356,12 @@ void Page::layout() {
                 len = 3;
             }
 
-            if (x + len > limit()) {
+            const bool afterButton = button && !controls.empty() && records[controls.back().record].op == 'a'
+                && controls.back().row == y && controls.back().x + controls.back().length == x;
+            if (x + len + int(afterButton) > limit()) {
                 nl();
+            } else if (afterButton) {
+                put(' ');
             }
             if (!row()) {
                 break;

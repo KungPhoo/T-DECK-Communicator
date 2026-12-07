@@ -1188,7 +1188,8 @@ void A7682EDriver::step(const char *line, at::LineType type) {
         if (++partIndex_ < out.parts.size()) {
           smsStartPart();
         } else {
-          smsRestoreTextMode();
+            lastSentSms_ = out.id;
+            smsRestoreTextMode();
         }
       } else if (type == at::LineType::Error) {
         // **Keep the reason before it is lost.** Before, a "+CMS ERROR: 304"
@@ -2067,8 +2068,21 @@ bool A7682EDriver::sendSms(const std::string &phone, const std::string &body) {
   if (out.parts.size() > 1) {
     smsReference_ = reference;
   }
+  if (++lastQueuedSms_ == 0) {
+      ++lastQueuedSms_;
+  }
+  out.id = lastQueuedSms_;
   outbox_.push_back(std::move(out));
   return true;
+}
+
+bool A7682EDriver::smsQueued(uint32_t id) const {
+    for (const auto& message : outbox_) {
+        if (message.id == id) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool A7682EDriver::pollSms(SmsMessage &out) {

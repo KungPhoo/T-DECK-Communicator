@@ -139,6 +139,9 @@ public:
   // the receiving phone shows as one.
   bool sendSms(const std::string &phone, const std::string &body) override;
   bool pollSms(SmsMessage &out) override;
+  uint32_t lastQueuedSms() const { return lastQueuedSms_; }
+  uint32_t lastSentSms() const { return lastSentSms_; }
+  bool smsQueued(uint32_t id) const;
   bool pollSendFailure(SmsFailure &out) override;
 
   // A pure question for the diagnosis: only "AT+<name>?" and "AT+<name>=?" are
@@ -289,9 +292,10 @@ private:
 
   // Messages
   struct Outgoing {
-    std::string phone;
-    std::vector<sms::Part> parts; // the PDUs, each one SMS
-    sms::Coding coding = sms::Coding::Gsm7;
+      uint32_t id = 0;
+      std::string phone;
+      std::vector<sms::Part> parts; // the PDUs, each one SMS
+      sms::Coding coding = sms::Coding::Gsm7;
   };
   bool wantsSomething() const;
   void noteSendFailure(const std::string &phone, const std::string &reason);
@@ -391,6 +395,7 @@ private:
   static constexpr size_t kOutboxSize = 4;
   static constexpr size_t kInboxSize = 6;
   static constexpr size_t kMaxFailures = 16;
+  uint32_t lastQueuedSms_ = 0, lastSentSms_ = 0;
   std::deque<Outgoing> outbox_;
   std::deque<SmsMessage> inbox_;
   std::deque<SmsFailure> failures_;
