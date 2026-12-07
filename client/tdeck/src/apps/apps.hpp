@@ -11,6 +11,7 @@ void settingsPage();
 void saveSettings();
 void finishPendingSettingsSave();
 void smsPage(std::string number = { });
+void finishSmsSubmission();
 void phoneAction(const std::string& target, const std::string& title);
 void inbox();
 void queues();

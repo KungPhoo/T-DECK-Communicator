@@ -316,6 +316,12 @@ void Page::layout() {
             break;
         }
         case 'n':
+            // Both firmware pages and the server terminate each action with n.
+            // Pair adjacent standalone actions while keeping all shortcuts reachable.
+            if (indent == 0 && i > 0 && i + 1 < records.size() && records[i - 1].op == 'a' && records[i + 1].op == 'a' && !controls.empty() && controls.back().x == first() && x + 1 + 3 + int(utf(records[i + 1].args[1]).size()) <= limit()) {
+                put(' ');
+                break;
+            }
             indent = 0;
             nl();
             break;

@@ -45,9 +45,13 @@ int main(int argc, char** argv) {
                {  "text",              "ü +%" }
     })
            == "route=op%3Dread%26room_id%3D3&text=%C3%BC%20%2B%25");
+    assert(p.parse("g\tTest\035a\tone\tYes\035n\035a\ttwo\tNo\035n\035n\035a\tthree\tOther\035"));
+    assert(p.controls[0].row == p.controls[1].row);
+    assert(p.controls[2].row == p.controls[1].row + 2);
+    assert(p.shortcut('A') == int(p.controls[1].record));
     wire.clear();
     for (int i = 0; i < 1000; ++i) {
-        wire += "a\top=open\tItem\035n\035";
+        wire += "a\top=open\tA long action label\035n\035";
     }
     assert(p.parse(wire) && p.clipped && p.cells.size() == width * maxRows);
     p.scroll(1);

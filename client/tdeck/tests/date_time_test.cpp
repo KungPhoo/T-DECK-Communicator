@@ -1,0 +1,60 @@
+#include "../src/date_time_editor.hpp"
+#include <cassert>
+using namespace term;
+
+int main() {
+    std::tm now { };
+    now.tm_year = 126;
+    now.tm_mon  = 11;
+    now.tm_mday = 31;
+    now.tm_hour = 23;
+    now.tm_min  = 59;
+    DateTimeEditor editor;
+    auto press = [&](uint32_t k) { return editor.press(k, now); };
+    editor.open(true, "2026-12-07", now);
+    assert(editor.rows()[4].find(U"Monday, 7 December") != Text::npos);
+    press('n');
+    assert(editor.value() == "2027-01-01");
+    press('t');
+    assert(editor.value() == "2026-12-31");
+    press('W');
+    press('S');
+    press('E');
+    press('A');
+    assert(editor.value() == "2028-02-29");
+    press('W');
+    press('H');
+    press('2');
+    press('1');
+    press('0');
+    press('0');
+    press('\r');
+    assert(editor.value() == "2100-02-28");
+    press('R');
+    press('3');
+    press('1');
+    press('\r');
+    assert(editor.rows()[9].find(U"range") != Text::npos);
+    press('7');
+    press('\r');
+    assert(editor.value() == "2100-02-07");
+    press('W');
+    press(27);
+    assert(press(27) == DateTimeEditor::Result::Cancel);
+    editor.open(false, "00:01", now);
+    press('W');
+    press('Y');
+    press('E');
+    press('6');
+    press('0');
+    press('\r');
+    press('0');
+    press('5');
+    press('\r');
+    assert(editor.value() == "23:05");
+    press('T');
+    assert(editor.value() == "23:59");
+    press('\b');
+    assert(editor.value().empty());
+    assert(press(ok) == DateTimeEditor::Result::Save);
+}

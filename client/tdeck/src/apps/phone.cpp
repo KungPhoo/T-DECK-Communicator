@@ -4,7 +4,27 @@
 
 namespace client {
 
+static uint32_t pendingSubmission = 0;
+static std::string submittedNumber, submittedBody;
+
+void finishSmsSubmission() {
+    if (!pendingSubmission) {
+        return;
+    }
+    if (hw.modem.lastSentSms() == pendingSubmission) {
+        if (view == View::Sms && !editing && modal.empty() && page.values["number"] == submittedNumber && page.values["body"] == submittedBody) {
+            device();
+        }
+    } else if (hw.modem.smsQueued(pendingSubmission)) {
+        return;
+    }
+    pendingSubmission = 0;
+    submittedNumber.clear();
+    submittedBody.clear();
+}
+
 void smsPage(std::string number) {
+    pendingSubmission = 0;
     beginView(View::Sms);
     add('g', { "Phone" });
     field('i', "Number", "number", number);
@@ -63,7 +83,8 @@ void queues() {
     if (mode != Mode::Normal || !modal.empty() || editing || incomingCall || activeCall || kbdLocked || networkBusy() || !sdOK) {
         return;
     }
-    std::string n = firstFile("/incomming"), data;
+    const bool composing = view == View::Sms && (!page.values["number"].empty() || !page.values["body"].empty());
+    std::string n        = composing ? "" : firstFile("/incomming"), data;
     if (!n.empty()) {
         std::string p = "/incomming/" + n;
         if (!disk::read(p, data, 32768)) {
@@ -74,19 +95,27 @@ void queues() {
             say("Invalid SMS file");
             return;
         }
+        auto sender = data.find("\nsender=");
+        std::string phone;
+        if (sender != data.npos && sender < at) {
+            sender += 8;
+            phone = data.substr(sender, data.find('\n', sender) - sender);
+        }
         std::string dest  = get("endpoint") + "\naccount=" + get("username") + "\nroom=@sms";
         std::string clean = data.substr(0, at) + "\nendpoint=" + dest + "\n[body]\n" + plain(data.substr(at + 8));
         dialog(
             std::string("Save to your SMS room?\n") + data.substr(at + 8),
-            [p, n, clean]() {
+            [p, n, clean, phone]() {
                 if (disk::save("/outgoing/" + n, clean) && SD.remove(p.c_str())) {
-                    say("");
+                    smsPage(phone);
                 } else {
                     say("Queue write failed");
                 }
             },
-            [p]() {
-                if (!SD.remove(p.c_str())) {
+            [p, phone]() {
+                if (SD.remove(p.c_str())) {
+                    smsPage(phone);
+                } else {
                     say("Delete failed");
                 }
             });
@@ -147,7 +176,16 @@ void phoneAction(const std::string& target, const std::string& title) {
             stopMusic();
             say(hw.modem.dial(number) ? "Dialing" : "Call unavailable");
         } else {
-            say(hw.modem.sendSms(number, body) ? "" : "SMS unavailable");
+            if (pendingSubmission && number == submittedNumber && body == submittedBody) {
+                say("Sending SMS");
+            } else if (hw.modem.sendSms(number, body)) {
+                pendingSubmission = hw.modem.lastQueuedSms();
+                submittedNumber   = number;
+                submittedBody     = body;
+                say("Sending SMS");
+            } else {
+                say("SMS unavailable");
+            }
         }
     });
 }
