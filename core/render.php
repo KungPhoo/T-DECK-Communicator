@@ -114,7 +114,19 @@ function render_native(array $nodes, int $width, int $height): void {
     $inputs = ['text'=>'i', 'password'=>'i', 'number'=>'i', 'textarea'=>'I', 'checkbox'=>'b',
                'date'=>'d', 'time'=>'t'];
     $grid = ($_POST['native_layout'] ?? '') === 'grid1';
+    $inActions = false;
     foreach ($nodes as [$type, $v]) {
+        if ($grid && $type === 'action') {
+            native_inline($v);
+            $inActions = true;
+            continue;
+        }
+        if ($inActions && !($type === 'input' && $v['type'] === 'hidden')) {
+            if ($type !== 'br') {
+                native_command('n');
+            }
+            $inActions = false;
+        }
         if ($grid && $type === 'group') { native_command('g', (string)$v); continue; }
         if ($grid && $type === 'li') { native_command('>'); native_inline($v); native_command('n'); continue; }
         switch ($type) {
