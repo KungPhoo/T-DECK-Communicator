@@ -181,6 +181,7 @@ function portal(string $op): void {
         action('logout','🚪Sign Out');
     }
     // =================================
+    hr();
 
     if($op==='edit_form'){group('Edit message');line_input('title','Title',$m['title']);text_input('body','Message',$m['text']);action('edit','Save changes');}
     elseif($op==='invite_form'){group('Invite a member');line_input('peer','Username');action('invite','Invite');}
