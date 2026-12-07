@@ -39,8 +39,9 @@ int main() {
     press('\r');
     assert(editor.value() == "2100-02-07");
     press('W');
-    press(27);
-    assert(press(27) == DateTimeEditor::Result::Cancel);
+    assert(editor.rows()[13].find(U"⇦ back") != Text::npos);
+    press('\b');
+    assert(press('\b') == DateTimeEditor::Result::Cancel);
     editor.open(false, "00:01", now);
     press('W');
     press('Y');
@@ -54,7 +55,12 @@ int main() {
     assert(editor.value() == "23:05");
     press('T');
     assert(editor.value() == "23:59");
+    press('E');
+    press('2');
     press('\b');
+    assert(editor.value() == "23:59");
+    assert(editor.rows()[13].find(U"↲ save | ⇦ exit") != Text::npos);
+    press('c');
     assert(editor.value().empty());
     assert(press(ok) == DateTimeEditor::Result::Save);
 }
