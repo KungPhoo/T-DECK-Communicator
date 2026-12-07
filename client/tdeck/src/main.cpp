@@ -1297,6 +1297,7 @@ void loop() {
             modemActivity = now;
             hw.modem.wakeForRing();
         }
+        hw.modem.setNotificationLed(unread != 0);
         hw.modem.poll();
     }
     if (time(nullptr) < 1672531200) {
