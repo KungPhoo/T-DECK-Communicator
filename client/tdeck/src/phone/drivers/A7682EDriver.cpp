@@ -188,6 +188,7 @@ void A7682EDriver::begin() {
       false;
   cmtiPending_.clear();
   drainInboxPending_ = false;
+  netlight_ = NetlightState::Unknown;
   log("Modem: switched on");
 }
 
@@ -196,6 +197,7 @@ void A7682EDriver::begin() {
 // going on is gone, so the course starts again; the data bearer is read first
 // and written only when it differs.
 void A7682EDriver::onRestart() {
+  netlight_ = NetlightState::Unknown;
   ++restarts_;
   log("Modem restarted by itself (" + std::to_string(restarts_) +
       " since start)");
@@ -497,6 +499,15 @@ void A7682EDriver::finishJob(bool ok) {
   case Job::Query:
     queryPending_ = false;
     queryDone_ = true;
+    break;
+
+  case Job::Netlight:
+    if (ok) {
+      netlight_ = sentNetlight_ ? NetlightState::Enabled : NetlightState::Disabled;
+    } else {
+      netlight_ = NetlightState::Unavailable;
+      log("Modem: CNETLIGHT failed; LED control suspended until modem restart");
+    }
     break;
 
   case Job::Sleep:
@@ -1282,6 +1293,16 @@ void A7682EDriver::step(const char *line, at::LineType type) {
     }
     return;
 
+  case Job::Netlight:
+    if (!line) {
+      sentNetlight_ = wantNetlight_;
+      send(sentNetlight_ ? "AT+CNETLIGHT=1" : "AT+CNETLIGHT=0");
+      expect(config_.commandTimeoutMs);
+    } else if (answered) {
+      finishJob(type == at::LineType::Ok);
+    }
+    return;
+
   case Job::Sleep:
     if (!line) {
       send("AT+CSCLK=1");
@@ -1525,6 +1546,15 @@ void A7682EDriver::onLine(const char *line) {
   step(line, type);
 }
 
+bool A7682EDriver::updateNetlight() {
+  const auto desired = wantNetlight_ ? NetlightState::Enabled : NetlightState::Disabled;
+  if (asleep_ || netlight_ == NetlightState::Unavailable || netlight_ == desired) {
+    return false;
+  }
+  startJob(Job::Netlight);
+  return true;
+}
+
 void A7682EDriver::pickNextJob() {
   if (job_ != Job::None || state_ == ModemState::Off) {
     return;
@@ -1570,6 +1600,8 @@ void A7682EDriver::pickNextJob() {
     if (waitUntil_.expired(now)) {
       waitUntil_.set(now, 2000); // every two seconds
       startJob(Job::Register);
+    } else {
+      updateNetlight();
     }
     return;
   }
@@ -1646,6 +1678,9 @@ void A7682EDriver::pickNextJob() {
 
   if (!outbox_.empty()) {
     startJob(Job::SendSms);
+    return;
+  }
+  if (updateNetlight()) {
     return;
   }
   if (sleepPending_) {
