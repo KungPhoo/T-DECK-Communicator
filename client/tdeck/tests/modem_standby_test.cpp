@@ -9,6 +9,15 @@ public:
             return;
         }
         command.resize(command.size() - 2);
+        if (command == "AT+CNETLIGHT=0" || command == "AT+CNETLIGHT=1") {
+            assert(!dtr);
+            ledWrites += command.back();
+            if (rejectLed) {
+                input += "ERROR\r\n";
+                command.clear();
+                return;
+            }
+        }
         if (command == "AT+CREG?") {
             input += "+CREG: 0,1\r\n";
         } else if (command == "AT+CPIN?") {
@@ -36,6 +45,8 @@ public:
     void setAudioToModem(bool) override { }
     void setDtr(bool high) override { dtr = high; }
     std::string command, input;
+    std::string ledWrites;
+    bool rejectLed = false;
     unsigned inboxScans = 0;
     uint32_t clock = 0;
     bool dtr = false, shutdownSent = false;
@@ -53,6 +64,10 @@ int main() {
     };
     modem.begin();
     until([&] { return modem.canLendSerial(); });
+    until([&] { return port.ledWrites == "0" && modem.canLendSerial(); });
+    assert(modem.netlightReport() == "AT+CNETLIGHT=0 OK");
+    modem.setNotificationLed(true);
+    until([&] { return port.ledWrites == "01" && modem.canLendSerial(); });
     modem.sleep();
     modem.poll();
     modem.wake(); // An unlock arrived before CSCLK's acknowledgement.
@@ -65,10 +80,19 @@ int main() {
         assert(port.dtr && modem.packetAvailable() && !modem.canLendSerial());
     };
     sleep();
+    modem.setNotificationLed(false);
+    for (int i = 0; i < 10; ++i) {
+        modem.poll();
+    }
+    assert(port.ledWrites == "01" && port.dtr);
+    port.rejectLed = true;
     modem.wake();
     until([&] { return modem.canLendSerial(); });
-    assert(!port.dtr);
+    assert(!port.dtr && port.ledWrites == "010");
+    assert(modem.netlightReport() == "AT+CNETLIGHT=0 ERROR");
+    modem.setNotificationLed(true);
     sleep();
+    assert(port.ledWrites == "010");
     unsigned scans = port.inboxScans;
     modem.wakeForRing();
     until([&] { return modem.canLendSerial(); });

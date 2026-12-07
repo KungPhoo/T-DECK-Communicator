@@ -149,6 +149,8 @@ public:
 
   // From the main loop; never blocks.
   void poll();
+  const std::string &netlightReport() const { return netlightReport_; }
+  void setNotificationLed(bool unread) { wantNetlight_ = unread; }
   void setApn(const std::string &value) { config_.apn = value; }
   bool packetAvailable() const {
     return registered_ && state_ == ModemState::Ready && !smsOnly_ &&
@@ -237,6 +239,7 @@ private:
     ReadSms,
     DrainInbox,
     Query,
+    Netlight,
     Sleep,
     Wake,
     Shutdown,
@@ -412,6 +415,12 @@ private:
   bool queryResultTruncated_ = false;
   bool queryPending_ = false;
   bool queryDone_ = false;
+  enum class NetlightState { Unknown, Disabled, Enabled, Unavailable };
+  std::string netlightReport_ = "modem off";
+  NetlightState netlight_ = NetlightState::Unknown;
+  bool wantNetlight_ = false;
+  bool sentNetlight_ = false;
+  bool updateNetlight();
   bool asleep_ = false;
   bool sleepPending_ = false;
   bool wakePending_ = false;

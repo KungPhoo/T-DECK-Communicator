@@ -1300,7 +1300,16 @@ void loop() {
             modemActivity = now;
             hw.modem.wakeForRing();
         }
+        hw.modem.setNotificationLed(unread != 0);
         hw.modem.poll();
+        // USB CDC may be opened after the modem has already answered.
+        static std::string printedLedReport;
+        if (!Serial) {
+            printedLedReport.clear();
+        } else if (printedLedReport != hw.modem.netlightReport()) {
+            printedLedReport = hw.modem.netlightReport();
+            Serial.printf("Modem LED: %s\n", printedLedReport.c_str());
+        }
     }
     if (time(nullptr) < 1672531200) {
         at::NetworkTime stamp;
