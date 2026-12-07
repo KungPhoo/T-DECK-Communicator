@@ -1123,6 +1123,9 @@ void setup() {
         return;
     }
     Serial.begin(115200);
+    Serial.printf("T-Deck Communicator\n");
+
+
     if (psramFound()) {
         heap_caps_malloc_extmem_enable(1024);
     }
