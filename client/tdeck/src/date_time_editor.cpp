@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstring>
 
+
 namespace term {
 namespace {
     constexpr const char* months[]   = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" };
@@ -197,11 +198,11 @@ std::vector<Text> DateTimeEditor::rows() const {
     };
     put(0, 2, std::string(" ") + title + " ");
     if (screen == Main) {
-        put(2, 2, date ? "[W]" + number(year, 4) + "  [E]" + number(month) + "  [R]" + number(day) : "[W]" + number(hour) + " h    [E]" + number(minute) + " min");
+        put(2, 2, date ? inv("W") + number(year, 4) + "  " + inv("E") + number(month) + "  "+inv("R") + number(day) : "[W]" + number(hour) + " h    "+inv("E") + number(minute) + " min");
         put(4, 2, cleared ? "(empty)" : date ? std::string(weekdays[weekday(year, month, day)]) + ", " + std::to_string(day) + " " + months[month - 1]
                                              : value());
-        put(7, 2, date ? "[T]Today    [N]Tomorrow" : "[T]Now");
-        put(9, 2, "[C]Clear");
+        put(7, 2, date ? inv("T")+"Today    "+inv("N")+"Tomorrow" : inv("T")+"Now");
+        put(9, 2, inv("C")+"Clear");
     } else if (screen == Years || screen == Months || screen == Hours) {
         int count = screen == Years ? 22 : screen == Months ? 12
                                                             : 24;
@@ -209,10 +210,10 @@ std::vector<Text> DateTimeEditor::rows() const {
         for (int i = 0; i < count; ++i) {
             std::string label = screen == Years ? number(firstYear + i, 4) : screen == Months ? months[i]
                                                                                               : number(i);
-            put(2 + i / cols, 2 + (i % cols) * (screen == Months ? 14 : 9), std::string("[") + shortcuts[i] + "]" + label);
+            put(2 + i / cols, 2 + (i % cols) * (screen == Months ? 14 : 9), inv(shortcuts[i]) + label);
         }
         if (screen == Years) {
-            put(11, 2, "[H]Other year");
+            put(11, 2, inv("H") + "Other year");
         }
     } else {
         put(3, 2, (screen == Day ? "Day: " : screen == Minute ? "Minute: "
@@ -225,7 +226,9 @@ std::vector<Text> DateTimeEditor::rows() const {
             put(9, 2, "Enter a value in range");
         }
     }
-    const Text legend = screen == Months || screen == Years || screen == Hours ? U"⎈⇦ back" : U"⎈↲ save | ⎈⇦ exit";
+    const Text legend = (screen == Months || screen == Years || screen == Hours)
+                          ? U"⎈⇦ back"
+                          : U"⎈↲ save | ⎈⇦ exit";
     std::copy(legend.begin(), legend.end(), result[13].begin() + 2);
     return result;
 }

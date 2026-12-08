@@ -1,6 +1,14 @@
 #include "terminal.hpp"
 #include <cctype>
 namespace term {
+
+std::string inv(const char* str){
+    return std::string(term::inverseVideo) + str + term::inverseVideo;
+}
+std::string inv(char c){
+    return std::string(term::inverseVideo) + std::string(1,c) + term::inverseVideo;
+}
+
 bool decode(const std::string& s, Text& out) {
     out.clear();
     for (size_t i = 0; i < s.size();) {

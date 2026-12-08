@@ -219,7 +219,7 @@ void drawFiles() {
          ++i) {
         line(4 + i - fileTop(), files[i], i == selected);
     }
-    line(footer, files.size() > 1 ? scrollFooterText() + " | Q 🏠" : "Q 🏠", true);
+    line(footer, files.size() > 1 ? scrollFooterText() + " | Q 🏠" : " Q 🏠", true);
 }
 
 } // namespace client

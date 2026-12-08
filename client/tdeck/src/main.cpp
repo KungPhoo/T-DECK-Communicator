@@ -52,7 +52,7 @@ bool dirty = true, kbdLocked = false, editing = false, secret = false,
      choosing = false, sdOK = false, configured = false;
 std::string negotiatedSmsRoom;
 bool homePollPending = false;
-bool autoOpen  = true;
+bool autoOpen        = true;
 bool wasOnline = false, btOn = false, charging = false;
 Mode mode = Mode::Normal;
 bool radiosAllowed() { return mode != Mode::Bedtime; }
@@ -68,8 +68,8 @@ bool resumePlaylist = false;
 bool flashing = false, restartModem = false;
 std::vector<uint64_t> unreadIds;
 void flashMessage() {
-    flashAt  = millis();
-    flashing = true;
+    flashAt             = millis();
+    flashing            = true;
     notificationPending = !quiet() && !enabled("mute");
 }
 int lastMinute = -1;
@@ -140,8 +140,8 @@ void decide(bool accept) {
 }
 void beginView(View v) {
     homePollPending = v == View::Device;
-    view    = v;
-    page    = Page { };
+    view            = v;
+    page            = Page { };
     editing = choosing = pickingDateTime = false;
     modal.clear();
     yes = { };
@@ -150,7 +150,7 @@ void beginView(View v) {
     dirty = true;
     keyboard.untoggleAllKeys();
 }
-void br(){
+void br() {
     page.records.push_back({ 'n', { } });
 }
 void add(char op, std::initializer_list<std::string> args) {
@@ -333,7 +333,7 @@ void commitEdit() {
         say("Server limit: 32000 characters");
         return;
     }
-    auto v = encode(editor.text);
+    auto v  = encode(editor.text);
     auto& r = page.records[editId];
     notice.clear();
     page.values[r.args[1]] = v;
@@ -700,9 +700,9 @@ void activate(int id) {
     }
     std::string target = a[0];
     switch (view) {
-    case View::Web: webAction(target, a[1]); break;
+    case View::Web:    webAction(target, a[1]); break;
     case View::Device: openDeviceApp(target); break;
-    case View::Modes: modeAction(target); break;
+    case View::Modes:  modeAction(target); break;
     case View::Settings:
         if (target == "save") {
             dialog("Save settings?", saveSettings);
@@ -757,7 +757,7 @@ void updateLights(uint32_t now) {
 }
 void activity() {
     setIdleClock(false);
-    lastInput = millis();
+    lastInput       = millis();
     lightsActivated = true;
     updateLights(lastInput);
 }
@@ -883,7 +883,7 @@ void key(uint32_t c) {
         if (c == 27) {
             editing = false;
             keyboard.untoggleAllKeys();
-            editor  = Editor { };
+            editor = Editor { };
             return;
         }
         editor.key(c);
@@ -969,7 +969,12 @@ void touchInput(ui::Input in) {
 
 void line(int y, const Text& t, bool inv = false) {
     for (int x = 0; x < width; ++x) {
-        hw.cell(x, y, (x < int(t.size()) ? t[x] : U' ') | (inv ? inverse : 0));
+        char32_t c = (x < int(t.size()) ? t[x] : U' ');
+        if (c == inverseVideo[0]) {
+            inv = !inv;
+            continue;
+        }
+        hw.cell(x, y, c | (inv ? inverse : 0));
     }
 }
 void line(int y, const std::string& str, bool inv) {
@@ -978,10 +983,10 @@ void line(int y, const std::string& str, bool inv) {
     line(y, t, inv);
 }
 
-const std::string& scrollFooterText(){
-    static std::string scrollMsg(u8"SPC ⏷ ⍙SPC ⏶ ");
-    static std::string lockedMsg(u8"⎇↲: 🔓 ");
-    return kbdLocked?lockedMsg : scrollMsg;
+const std::string& scrollFooterText() {
+    static std::string scrollMsg(u8" SPC ⏷ | ⍙SPC ⏶ ");
+    static std::string lockedMsg(u8" ⎇↲ 🔓");
+    return kbdLocked ? lockedMsg : scrollMsg;
 }
 
 
@@ -1068,7 +1073,7 @@ void draw() {
             }
         }
         hw.cell(0, 0, lockUnreadGlyph(unread));
-        line(footer, "Alt + Enter to unlock", true);
+        line(footer, "⎇↲ : ", true);
         hw.display.endFrame();
         return;
     }
@@ -1083,14 +1088,14 @@ void draw() {
     snprintf(
         bar,
         sizeof(bar),
-        u8" %s 📶%s 📱%s 🔋%s%s  %s%s%s%s%s%s %s",
+        u8" %s 📶%s 📱%s 🔋%s%s   %s%s%s%s%s %s",
         unread != 0 ? "🔔" : "",
         barSymbol(wifiPercent()),
         barSymbol((int)hw.modem.signalBars() /*0..5*/ * 20),
         barSymbol(battery),
         charging ? u8"🔌" : " ",
         clockText,
-        u8"🔓",
+        // u8"🔓",
         keyboard.shift ? u8"⍙" : " ",
         keyboard.alt ? u8"⎇" : " ",
         keyboard.mic ? u8"🎙" : " ",
@@ -1163,7 +1168,7 @@ void draw() {
              : view == View::Reader
                  ? readerFooter()
              : page.cells.size() > width * height ? scrollFooterText() + " | Q 🏠"
-                                                  : "Q 🏠",
+                                                  : " Q 🏠",
              true);
     }
     hw.display.endFrame();
@@ -1359,10 +1364,11 @@ void loop() {
         static std::string printedLedReport;
         if (!Serial) {
             printedLedReport.clear();
-        } else if (printedLedReport != hw.modem.netlightReport()) {
-            printedLedReport = hw.modem.netlightReport();
-            Serial.printf("Modem LED: %s\n", printedLedReport.c_str());
         }
+        // else if (printedLedReport != hw.modem.netlightReport()) {
+        //     printedLedReport = hw.modem.netlightReport();
+        //     Serial.printf("Modem LED: %s\n", printedLedReport.c_str());
+        // }
     }
     if (time(nullptr) < 1672531200) {
         at::NetworkTime stamp;
@@ -1485,7 +1491,7 @@ void loop() {
     }
     if (!request && pollDue(now) && pollTransportReady(now) && time(nullptr) > 1672531200) {
         homePollPending = false;
-        lastPoll = now;
+        lastPoll        = now;
         startRequest(Job::Poll, {
                                     {  "user_id",   userId },
                                     { "revision", revision }

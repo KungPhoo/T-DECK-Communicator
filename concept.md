@@ -560,6 +560,8 @@ These characters are to be replaced by space characters in the text to send.
 
 The `n` newline is used to end a list item.
 
+The '\x16' character toggles inverse mode.
+
 #### TODO: SMS Messages
 How to use SMS on the T-Deck?
 Idea:

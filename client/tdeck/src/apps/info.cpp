@@ -35,23 +35,24 @@ void refreshInfo() {
     auto sdUsed  = sdTotal ? SD.usedBytes() : 0;
     auto wifi    = wifiPercent();
     std::vector<std::string> rows {
-        hw.modem.netlightReport(),
+        // hw.modem.netlightReport(),
         "Battery: " + percent(battery) + (charging ? " (charging)" : ""),
-        "Internal RAM free: " + percent(freePercent(ESP.getFreeHeap(), ESP.getHeapSize())),
+        "RAM free: " + percent(freePercent(ESP.getFreeHeap(), ESP.getHeapSize())),
         "PSRAM free: " + percent(freePercent(ESP.getFreePsram(), ESP.getPsramSize())),
         "SD free: " + percent(freePercent(sdTotal - sdUsed, sdTotal)),
-        "Wi-Fi: " + (wifi >= 0 ? percent(wifi) : std::string(WiFi.getMode() == WIFI_OFF ? "off" : "disconnected")),
-        "Cell signal: " + percent(hw.modem.signalPercent()),
-        std::string("Modem: ") + modemStatus(hw.modem.state()),
-        "CPU: " + std::to_string(getCpuFrequencyMhz()) + " MHz   Unread: " + std::to_string(unread),
+        "Unread count: " + std::to_string(unread),
         std::string("Mode: ") + (quiet() ? "Do not disturb" : radiosAllowed() ? "Normal"
                                                                               : "Bedtime"),
         "Polling: " + (mode != Mode::Normal ? std::string("paused") : pollInterval ? std::to_string(pollInterval / 1000) + " s"
                                                                                    : "on home entry"),
+        std::string("Sound: ") + (enabled("mute") ? "muted" : "on"),
+        "CPU: " + std::to_string(getCpuFrequencyMhz()) + " MHz",
+        "Wi-Fi: " + (wifi >= 0 ? percent(wifi) : std::string(WiFi.getMode() == WIFI_OFF ? "off" : "disconnected")),
+        "Cell signal: " + percent(hw.modem.signalPercent()),
+        std::string("Modem: ") + modemStatus(hw.modem.state()),
         std::string("Bluetooth: ") + (btOn ? "on" : "off"),
         std::string("GPS: ") + (radiosAllowed() && enabled("gps") ? "on" : "off") + "   LoRa: " + (radiosAllowed() && enabled("lora") ? "on" : "off"),
         std::string("Motion sensor: ") + (enabled("gyroscope") ? "on" : "off"),
-        std::string("Sound: ") + (enabled("mute") ? "muted" : "on")
     };
     if (rows != infoRows) {
         infoRows = std::move(rows);
@@ -64,7 +65,7 @@ void drawInfo() {
     for (size_t i = 0; i < infoRows.size() && 3 + i < footer; ++i) {
         line(3 + i, infoRows[i]);
     }
-    line(footer, "Q 🏠", true);
+    line(footer, " Q 🏠", true);
 }
 
 } // namespace client
