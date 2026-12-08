@@ -150,17 +150,20 @@ void beginView(View v) {
     dirty = true;
     keyboard.untoggleAllKeys();
 }
+void br(){
+    page.records.push_back({ 'n', { } });
+}
 void add(char op, std::initializer_list<std::string> args) {
     if (op != 'a' && op != 'h' && op != 'n' && op != 'g') {
         auto previous = std::find_if(page.records.rbegin(), page.records.rend(),
                                      [](const Record& r) { return r.op != 'h'; });
         if (previous != page.records.rend() && previous->op == 'a') {
-            page.records.push_back({ 'n', { } });
+            br();
         }
     }
     page.records.push_back({ op, args });
     if (op != 'g' && op != 'h' && op != 'a' && op != 'n') {
-        page.records.push_back({ 'n', { } });
+        br();
     }
 }
 void act(std::string id, std::string label) { add('a', { id, label }); }
@@ -170,6 +173,7 @@ void field(char op, std::string label, std::string name, std::string value) {
         page.values[name] = value;
     }
 }
+
 unsigned settingNumber(const char* name, unsigned fallback, unsigned minimum, unsigned maximum) {
     auto value  = get(name);
     char* end   = nullptr;

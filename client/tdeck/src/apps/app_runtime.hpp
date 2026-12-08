@@ -53,6 +53,7 @@ bool enabled(const char* key);
 std::string get(const std::string& name);
 void beginView(View v);
 void add(char op, std::initializer_list<std::string> args);
+void br();
 void act(std::string id, std::string label);
 void field(char op, std::string label, std::string name, std::string value);
 void say(std::string message);

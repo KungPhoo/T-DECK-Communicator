@@ -12,6 +12,7 @@ void modesPage() {
     for (int i = 0; i < 3; ++i) {
         act("mode" + std::to_string(i),
             std::string(int(mode) == i ? " ▶" : "  ") + names[i]);
+            br();
     }
     act("poweroff", "  Power off");
     page.layout();
