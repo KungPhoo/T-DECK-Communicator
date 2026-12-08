@@ -35,7 +35,7 @@ extern Hardware hw;
 extern Preferences prefs;
 extern disk::Ini settings, translations, documentSettings, documentTranslations;
 extern std::string settingsPath, editTitle, notice, modal, negotiatedSmsRoom, token, ca, outFile;
-extern bool dirty, editing, secret, sdOK, autoOpen, kbdLocked, haveSms;
+extern bool dirty, editing, secret, sdOK, autoOpen, kbdLocked;
 extern bool incomingCall, activeCall, callMinimized, charging, btOn;
 extern bool resumePlaylist, notificationPending;
 extern int battery, unread, editId;

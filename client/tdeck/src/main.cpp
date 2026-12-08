@@ -575,7 +575,7 @@ void complete() {
                 const auto& id = rec.args[1];
                 if (id.size() == 32 && id.find_first_not_of("0123456789abcdef") == id.npos) {
                     std::string data;
-                    if (disk::read("/incomming/" + id + ".ini", data, 32768) || disk::read("/outgoing/" + id + ".ini", data, 32768)) {
+                    if (disk::read("/incomming/" + id + ".ini", data, 131072) || disk::read("/outgoing/" + id + ".ini", data, 131072)) {
                         auto body = data.find("\n[body]\n");
                         if (body != data.npos) {
                             rec = { 'T', { data.substr(body + 8) } };
@@ -1177,6 +1177,7 @@ void draw() {
 
 using namespace client;
 void setup() {
+    setupSmsInbox();
     if (beginUsbMode()) {
         return;
     }
@@ -1486,7 +1487,6 @@ void loop() {
     }
     if (now - lastQueue >= 5000) {
         lastQueue = now;
-        inbox();
         queues();
     }
     if (!request && pollDue(now) && pollTransportReady(now) && time(nullptr) > 1672531200) {

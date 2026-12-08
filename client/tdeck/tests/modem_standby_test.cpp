@@ -32,7 +32,19 @@ public:
             input += "+CREG: 0,1\r\n";
         } else if (command == "AT+CPIN?") {
             input += "+CPIN: READY\r\n";
-        } else if (command == "AT+CMGL=\"ALL\"") {
+        } else if (command == "AT+CPMS=\"SM\"") {
+            sim = true;
+        } else if (command == "AT+CPMS=\"ME\"") {
+            sim = false;
+        } else if (command == "AT+CMGR=7" && !sim && stored) {
+            input += "+CMGR: 1,,22\r\n" + pdu + "\r\n";
+        } else if (command.rfind("AT+CMGD=", 0) == 0) {
+            assert(command == "AT+CMGD=7" && !sim && stored && committed);
+            stored = false;
+        } else if (command == "AT+CMGL=4") {
+            if (!sim && stored) {
+                input += "+CMGL: 7,1,,22\r\n" + pdu + "\r\n";
+            }
             ++inboxScans;
         } else if (command == "AT+CPOF") {
             assert(!dtr);
@@ -54,6 +66,9 @@ public:
     void pwrkeyPulse() override { }
     void setAudioToModem(bool) override { }
     void setDtr(bool high) override { dtr = high; }
+    std::string pdu = "00400491214300006221802143650008050003AA020182";
+    bool sim = true, stored = false;
+    static bool committed;
     std::string command, input;
     std::string ledWrites;
     bool rejectLed = false, failSubmit = false;
@@ -61,6 +76,16 @@ public:
     uint32_t clock = 0;
     bool dtr = false, shutdownSent = false;
 };
+
+bool ModemPort::committed    = false;
+static unsigned received     = 0;
+static bool storageAvailable = false;
+static bool receive(const sms::Delivery& d) {
+    ++received;
+    assert(d.sender == "+1234" && d.total == 2 && d.sequence == 1 && d.units == "A");
+    ModemPort::committed = storageAvailable;
+    return storageAvailable;
+}
 
 int main() {
     ModemPort port;
@@ -76,6 +101,15 @@ int main() {
     until([&] { return modem.canLendSerial(); });
     until([&] { return port.ledWrites == "0" && modem.canLendSerial(); });
     assert(modem.netlightReport() == "AT+CNETLIGHT=0 OK");
+    modem.setReceiveSink(receive);
+    port.stored = true;
+    port.input += "+CMTI: \"ME\",7\r\n";
+    until([&] { return received == 1; });
+    assert(port.stored);
+    storageAvailable = true;
+    port.clock += 60010;
+    until([&] { return !port.stored; });
+    assert(received == 2);
     assert(modem.sendSms("+123456", std::string(200, 'a')));
     auto first = modem.lastQueuedSms();
     assert(modem.smsQueued(first) && modem.lastSentSms() != first);

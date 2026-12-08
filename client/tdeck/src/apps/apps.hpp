@@ -13,7 +13,7 @@ void finishPendingSettingsSave();
 void smsPage(std::string number = { });
 void finishSmsSubmission();
 void phoneAction(const std::string& target, const std::string& title);
-void inbox();
+void setupSmsInbox();
 void queues();
 void modesPage();
 void modeAction(const std::string& target);

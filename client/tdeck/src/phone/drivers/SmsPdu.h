@@ -52,3 +52,17 @@ bool encode(const std::string &phone, const std::string &utf8,
             uint8_t reference, Coding &coding, std::vector<Part> &parts);
 
 } // namespace sms
+
+namespace sms {
+// User data without the UDH: unpacked septets or UTF-16BE bytes. Decode after
+// joining so an escape or surrogate at a segment boundary survives.
+struct Delivery {
+    std::string sender, units;
+    uint32_t timestamp = 0;
+    unsigned reference = 0, referenceBits = 0, total = 1, sequence = 1;
+    unsigned dcs = 0, pid = 0, addressType = 0;
+    Coding coding = Coding::Gsm7;
+};
+bool decodeDelivery(const std::string& hex, size_t tpduLength, Delivery& out);
+bool deliveryText(Coding coding, const std::string& units, std::string& utf8);
+}

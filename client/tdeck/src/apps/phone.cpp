@@ -54,31 +54,6 @@ firstFile(const char* dir,
     }
     return { };
 }
-static std::string randomId() {
-    char s[33];
-    snprintf(s, sizeof(s), "%08lx%08lx%08lx%08lx", (unsigned long)esp_random(),
-             (unsigned long)esp_random(), (unsigned long)esp_random(),
-             (unsigned long)esp_random());
-    return s;
-}
-static SmsMessage pendingSms;
-bool haveSms = false;
-void inbox() {
-    if (!haveSms) {
-        haveSms = hw.modem.pollSms(pendingSms);
-    }
-    if (!haveSms) {
-        return;
-    }
-    std::string id   = randomId(),
-                data = "[message]\nid=" + id + "\nprotocol=sms\nsender=" + plain(pendingSms.phone) + "\ntimestamp=" + std::to_string(pendingSms.timestamp) + "\n\n[body]\n" + pendingSms.body;
-    if (disk::save("/incomming/" + id + ".ini", data)) {
-        haveSms = false;
-        flashMessage();
-    } else {
-        say("Cannot store incoming SMS");
-    }
-}
 void queues() {
     if (mode != Mode::Normal || !modal.empty() || editing || incomingCall || activeCall || kbdLocked || networkBusy() || !sdOK) {
         return;
@@ -87,7 +62,7 @@ void queues() {
     std::string n        = composing ? "" : firstFile("/incomming"), data;
     if (!n.empty()) {
         std::string p = "/incomming/" + n;
-        if (!disk::read(p, data, 32768)) {
+        if (!disk::read(p, data, 131072)) {
             return;
         }
         auto at = data.find("\n[body]\n");
@@ -128,7 +103,7 @@ void queues() {
     size_t binding = 0, body = 0, sender = 0;
     n = firstFile("/outgoing", [&](const std::string& candidate) {
         auto path = "/outgoing/" + candidate;
-        if (!disk::read(path, data, 32768)) {
+        if (!disk::read(path, data, 131072)) {
             return false;
         }
         body   = data.find("\n[body]\n");

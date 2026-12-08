@@ -1,5 +1,6 @@
 #include "A7682EDriver.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -12,20 +13,19 @@ namespace {
 
 // The initialisation, in a fixed order. ATE0 first, or every command comes back
 // as an echo and confuses the line reading.
-const char *const kInitCommands[] = {
+const char* const kInitCommands[] = {
     "ATE0",
     "AT+CMEE=2", // errors as words; 1 would give bare numbers, 2 is also the
                  // default
-    "AT+CMGF=1", // SMS in text mode; a message goes out in PDU mode and the
-                 // mode is set back
-    "AT+CSCS=\"UCS2\"",  // umlauts and emoji unharmed
+    "AT+CMGF=0", // Read and send PDUs, including concatenation headers.
+    "AT+CSCS=\"UCS2\"", // umlauts and emoji unharmed
     "AT+CNMI=2,1,0,0,0", // a new SMS is announced as +CMTI, not delivered
                          // inline
-    "AT+CTZU=1",         // take the network time
-    "AT+CLIP=1",         // the caller's number on an incoming call
-    "AT+CSDVC=3",        // sound through the speaker (1 would be the earpiece)
+    "AT+CTZU=1", // take the network time
+    "AT+CLIP=1", // the caller's number on an incoming call
+    "AT+CSDVC=3", // sound through the speaker (1 would be the earpiece)
     "AT+COUTGAIN=4", // medium volume (0 … 7); the A76XX series has no AT+CLVL
-    "AT+COPS=3,0",   // the operator's name as text
+    "AT+COPS=3,0", // the operator's name as text
 };
 constexpr int kInitCommandCount =
     (int)(sizeof(kInitCommands) / sizeof(kInitCommands[0]));
@@ -488,14 +488,16 @@ void A7682EDriver::finishJob(bool ok) {
     break;
 
   case Job::ReadSms:
-    readingIndex_ = -1;
+      readPdu_.clear();
+      if (!ok) {
+          retryInbox_.set(now, 60000);
+      }
     break;
 
   case Job::DrainInbox:
-    // More on the SIM than fitted into the array: read again at once.
-    if (ok && smsParser_.dropped() > 0) {
-      drainInboxPending_ = true;
-    }
+      if (!ok) {
+          retryInbox_.set(now, 60000);
+      }
     break;
 
   case Job::Query:
@@ -1134,13 +1136,7 @@ void A7682EDriver::step(const char *line, at::LineType type) {
     return;
 
   // -----------------------------------------------------------------------
-  // Sending (decision D-10). The modem is put into PDU mode, every part of the
-  // text goes out as a PDU that the driver built (SmsPdu.h: 7-bit where the
-  // text is in the GSM alphabet, UCS2 where not, parts with a concatenation
-  // header), and the modem is put back into text mode, which reading messages
-  // needs. Steps: 0 AT+CMGF=0, 2 AT+CMGS=<length> (the part is begun), 3
-  // waiting for the prompt "> ", 4 waiting for the result, 5 AT+CMGF=1 (back to
-  // text mode).
+  // Both incoming and outgoing SMS use PDU mode.
   case Job::SendSms: {
     if (outbox_.empty()) {
       finishJob(false);
@@ -1189,7 +1185,7 @@ void A7682EDriver::step(const char *line, at::LineType type) {
           smsStartPart();
         } else {
             lastSentSms_ = out.id;
-            smsRestoreTextMode();
+            smsRestorePduMode();
         }
       } else if (type == at::LineType::Error) {
         // **Keep the reason before it is lost.** Before, a "+CMS ERROR: 304"
@@ -1198,88 +1194,70 @@ void A7682EDriver::step(const char *line, at::LineType type) {
         smsFail(line);
       }
       return;
-    default: // 5: text mode is back
-      if (answered) {
-        if (!smsFailed_) {
-          log("Messages: sent in " + std::to_string(out.parts.size()) +
-              (out.parts.size() == 1 ? " part, " : " parts, ") +
-              (out.coding == sms::Coding::Gsm7 ? "GSM 7-bit" : "UCS2"));
+    default: // 5: PDU mode confirmed
+        if (answered) {
+            if (!smsFailed_) {
+                log("Messages: sent in " + std::to_string(out.parts.size()) + (out.parts.size() == 1 ? " part, " : " parts, ") + (out.coding == sms::Coding::Gsm7 ? "GSM 7-bit" : "UCS2"));
+            }
+            finishJob(!smsFailed_);
         }
-        finishJob(!smsFailed_);
-      }
-      return;
+        return;
     }
   }
 
-  // One message announced by +CMTI. It is deleted from the SIM only after it
-  // was read and parsed; one that does not parse stays and is fetched again
-  // with the next read of the whole SIM.
   case Job::ReadSms:
     if (!line) {
-      smsParser_.reset(at::Charset::Ucs2, parsed_, 1);
-      snprintf(buf, sizeof(buf), "AT+CMGR=%d", readingIndex_);
-      send(buf);
-      expect(config_.commandTimeoutMs);
-      return;
-    }
-    if (!answered) {
-      return;
-    }
-    if (stepIndex_ == 0) {
-      if (smsParser_.count() > 0 && parsed_[0].damaged) {
-        log("Messages: reading a text failed, it came in broken on the line; "
-            "left on the SIM to be read again");
-      } else if (smsParser_.count() > 0 && inbox_.size() < kInboxSize) {
-        queueSms(parsed_[0].msg);
-        stepIndex_ = 1;
-        snprintf(buf, sizeof(buf), "AT+CMGD=%d", readingIndex_);
-        send(buf);
-        expect(config_.commandTimeoutMs);
+        readPdu_.clear();
+        tpduLength_ = 0;
+        send(reading_.sim ? "AT+CPMS=\"SM\"" : "AT+CPMS=\"ME\"");
+    } else if (!answered) {
         return;
-      }
-      drainInboxPending_ =
-          true; // not read: it stays on the SIM and is read with the rest
+    } else if (type != at::LineType::Ok) {
+        finishJob(false);
+        return;
+    } else if (stepIndex_ == 0) {
+        stepIndex_ = 1;
+        snprintf(buf, sizeof(buf), "AT+CMGR=%d", reading_.index);
+        send(buf);
+    } else if (stepIndex_ == 1) {
+        sms::Delivery delivery;
+        if (!sms::decodeDelivery(readPdu_, tpduLength_, delivery)) {
+            log("Messages: unsupported or incomplete PDU retained in modem storage");
+            finishJob(true);
+            return;
+        }
+        if (!storeDelivery(delivery)) {
+            finishJob(false);
+            return;
+        }
+        stepIndex_ = 2;
+        snprintf(buf, sizeof(buf), "AT+CMGD=%d", reading_.index);
+        send(buf);
+    } else {
+        finishJob(true);
+        return;
     }
-    finishJob(true);
+    expect(config_.commandTimeoutMs);
     return;
 
-  // Everything that lies on the SIM, in one go: first the whole answer is
-  // evaluated, then deleted (Meck deleted after the first message and overwrote
-  // the buffer). Messages that did not fit are read again.
   case Job::DrainInbox:
     if (!line) {
-      smsParser_.reset(at::Charset::Ucs2, parsed_, 2);
-      deleteCount_ = deleteCursor_ = 0;
-      send("AT+CMGL=\"ALL\"");
-      expect(config_.commandTimeoutMs * 2);
-      return;
+        scanSim_ = true;
+        send("AT+CPMS=\"SM\"");
+    } else if (!answered) {
+        return;
+    } else if (stepIndex_ == 0 && type == at::LineType::Ok) {
+        stepIndex_ = 1;
+        send("AT+CMGL=4");
+    } else if (scanSim_) {
+        scanSim_   = false;
+        stepIndex_ = 0;
+        send("AT+CPMS=\"ME\"");
+    } else {
+        finishJob(true);
+        return;
     }
-    if (!answered) {
-      return;
-    }
-    if (stepIndex_ == 0) {
-      stepIndex_ = 1;
-      for (size_t i = 0; i < smsParser_.count() && inbox_.size() < kInboxSize;
-           ++i) {
-        if (parsed_[i].damaged) { // left on the SIM; the next read of the whole
-                                  // SIM tries again
-          log("Messages: reading a text failed, it came in broken on the line; "
-              "left on the SIM to be read again");
-          continue;
-        }
-        queueSms(parsed_[i].msg);
-        if (parsed_[i].index >= 0 && deleteCount_ < 2) {
-          deleteIndex_[deleteCount_++] = parsed_[i].index;
-        }
-      }
-    }
-    if (deleteCursor_ < deleteCount_) {
-      snprintf(buf, sizeof(buf), "AT+CMGD=%d", deleteIndex_[deleteCursor_++]);
-      send(buf);
-      expect(config_.commandTimeoutMs);
-      return;
-    }
-    finishJob(true);
+    expect(config_.commandTimeoutMs * 2);
     return;
 
   case Job::Query:
@@ -1415,18 +1393,31 @@ void A7682EDriver::onLine(const char *line) {
     }
   }
 
-  // The answers of the SMS reads belong to their parser, which hands back what
-  // is not part of them.
-  if ((job_ == Job::ReadSms || job_ == Job::DrainInbox) &&
-      type != at::LineType::AtReady && !smsParser_.finished()) {
-    const at::Feed feed = smsParser_.feedLine(line);
-    if (feed == at::Feed::Consumed) {
+  if (job_ == Job::DrainInbox && stepIndex_ == 1 && type == at::LineType::Cmgl) {
+      int index, status;
+      if (sscanf(line, "+CMGL: %d,%d", &index, &status) == 2 && (status == 0 || status == 1)) {
+          enqueueSlot(scanSim_, index);
+      }
       return;
-    }
-    if (feed == at::Feed::Done) {
-      step(line, type);
-      return;
-    }
+  }
+  if (job_ == Job::ReadSms && stepIndex_ == 1) {
+      if (type == at::LineType::Cmgr) {
+          int status, length;
+          const char* comma = strrchr(line, ',');
+          if (comma && sscanf(line, "+CMGR: %d", &status) == 1 && (status == 0 || status == 1)
+              && sscanf(comma + 1, "%d", &length) == 1 && length > 0 && length <= 255) {
+              tpduLength_ = length;
+          }
+          return;
+      }
+      if (type == at::LineType::Other && tpduLength_ && std::isxdigit(static_cast<unsigned char>(line[0]))) {
+          if (!reader_.truncated() && readPdu_.empty()) {
+              readPdu_ = line;
+          } else {
+              tpduLength_ = 0;
+          }
+          return;
+      }
   }
 
   switch (type) {
@@ -1519,8 +1510,14 @@ void A7682EDriver::onLine(const char *line) {
 
   case at::LineType::Cmti: {
     int index = -1;
-    if (at::parseCmti(line, &index) && index >= 0 && cmtiPending_.size() < 8) {
-      cmtiPending_.push_back(index);
+    if (at::parseCmti(line, &index)) {
+        if (strstr(line, "\"SM\"")) {
+            enqueueSlot(true, index);
+        } else if (strstr(line, "\"ME\"")) {
+            enqueueSlot(false, index);
+        } else {
+            drainInboxPending_ = true;
+        }
     }
     return;
   }
@@ -1670,16 +1667,20 @@ void A7682EDriver::pickNextJob() {
     startJob(Job::Query);
     return;
   }
+  if (!asleep_ && retryInbox_.expired(now)) {
+      retryInbox_.clear();
+      drainInboxPending_ = true;
+  }
   if (drainInboxPending_) {
     drainInboxPending_ = false;
     startJob(Job::DrainInbox);
     return;
   }
   if (!cmtiPending_.empty() && inbox_.size() < kInboxSize) {
-    readingIndex_ = cmtiPending_.front();
-    cmtiPending_.pop_front();
-    startJob(Job::ReadSms);
-    return;
+      reading_ = cmtiPending_.front();
+      cmtiPending_.pop_front();
+      startJob(Job::ReadSms);
+      return;
   }
   if (state_ != ModemState::Ready) {
     return; // the rest waits until the call is over
@@ -2085,6 +2086,36 @@ bool A7682EDriver::smsQueued(uint32_t id) const {
     return false;
 }
 
+void A7682EDriver::enqueueSlot(bool sim, int index) {
+    if (index < 0 || index > 65535) {
+        return;
+    }
+    for (const auto& slot : cmtiPending_) {
+        if (slot.sim == sim && slot.index == index) {
+            return;
+        }
+    }
+    if (cmtiPending_.size() == 512) {
+        retryInbox_.set(transport_.now(), 60000);
+        return;
+    }
+    cmtiPending_.push_back({ sim, index });
+}
+
+bool A7682EDriver::storeDelivery(const sms::Delivery& delivery) {
+    if (receiveSink_) {
+        return receiveSink_(delivery);
+    }
+    SmsMessage msg;
+    if (delivery.total != 1 || inbox_.size() >= kInboxSize || !sms::deliveryText(delivery.coding, delivery.units, msg.body)) {
+        return false;
+    }
+    msg.phone     = delivery.sender;
+    msg.timestamp = delivery.timestamp;
+    queueSms(msg);
+    return true;
+}
+
 bool A7682EDriver::pollSms(SmsMessage &out) {
   if (inbox_.empty()) {
     return false;
@@ -2134,14 +2165,14 @@ void A7682EDriver::smsFail(const std::string &reason) {
   }
   noteSendFailure(out.phone, why);
   smsFailed_ = true;
-  smsRestoreTextMode();
+  smsRestorePduMode();
 }
 
-void A7682EDriver::smsRestoreTextMode() {
-  reader_.setPromptMode(false);
-  stepIndex_ = 5;
-  send("AT+CMGF=1"); // back to text mode, so that incoming texts can be read
-  expect(config_.commandTimeoutMs);
+void A7682EDriver::smsRestorePduMode() {
+    reader_.setPromptMode(false);
+    stepIndex_ = 5;
+    send("AT+CMGF=0"); // keep incoming reads in PDU mode
+    expect(config_.commandTimeoutMs);
 }
 
 // The length of the next part goes out; the modem then answers "> ".
