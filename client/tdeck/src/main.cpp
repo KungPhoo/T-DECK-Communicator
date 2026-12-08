@@ -872,11 +872,11 @@ void key(uint32_t c) {
             choosing = true;
             return;
         }
-        if (c == ok || (!editor.multi && c == '\r')) {
+        if (c == ok) {
             commitEdit();
             return;
         }
-        if (c == 27 || (!editor.multi && c == '\b')) {
+        if (c == 27) {
             editing = false;
             keyboard.untoggleAllKeys();
             editor  = Editor { };
@@ -1137,7 +1137,7 @@ void draw() {
             }
             start = end;
         }
-        line(footer, editor.multi ? "⎈↲ save | ⎈⇦ exit" : "↲ save | ⇦ exit", true);
+        line(footer, "⎈↲ save | ⎈⇦ exit", true);
     } else if (view == View::Info) {
         drawInfo();
     } else if (view == View::Files) {

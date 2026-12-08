@@ -78,19 +78,18 @@ int DateTimeEditor::maximum() const {
                                                       : 59;
 }
 DateTimeEditor::Result DateTimeEditor::press(uint32_t key, const std::tm& now) {
-    if (key == 27 || key == '\b') {
+    if (key == 27) {
         if (screen == Main) {
             return Result::Cancel;
         }
         screen = Main;
         return Result::Editing;
     }
-    const bool enter = key == '\r' || key == ok;
     if (key >= 'a' && key <= 'z') {
         key -= 'a' - 'A';
     }
     if (screen == Main) {
-        if (enter) {
+        if (key == ok) {
             return Result::Save;
         }
         if (key == 'C') {
@@ -125,7 +124,12 @@ DateTimeEditor::Result DateTimeEditor::press(uint32_t key, const std::tm& now) {
                 digits += char(key);
             }
             invalid = false;
-        } else if (enter) {
+        } else if (key == '\b') {
+            if (!digits.empty()) {
+                digits.pop_back();
+            }
+            replace = invalid = false;
+        } else if (key == ok) {
             int n = part(digits, 0, digits.size());
             if (digits.empty() || n < (screen == Minute ? 0 : 1) || n > maximum()) {
                 invalid = replace = true;
@@ -221,7 +225,7 @@ std::vector<Text> DateTimeEditor::rows() const {
             put(9, 2, "Enter a value in range");
         }
     }
-    const Text legend = screen == Months || screen == Years || screen == Hours ? U"⇦ back" : U"↲ save | ⇦ exit";
+    const Text legend = screen == Months || screen == Years || screen == Hours ? U"⎈⇦ back" : U"⎈↲ save | ⎈⇦ exit";
     std::copy(legend.begin(), legend.end(), result[13].begin() + 2);
     return result;
 }
