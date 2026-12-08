@@ -7,7 +7,7 @@ namespace client {
 
 void openUsbDrive() {
     dialog("Share the entire SD card with the computer? Calls and apps pause.", []() {
-        if (!sdOK || networkBusy() || haveSms || incomingCall || activeCall || hw.modem.state() == ModemState::Dialing) {
+        if (!sdOK || networkBusy() || hw.modem.hasPendingSms() || incomingCall || activeCall || hw.modem.state() == ModemState::Dialing) {
             say(sdOK ? "Device busy. Try again." : "No SD card mounted");
             return;
         }

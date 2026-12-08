@@ -304,3 +304,229 @@ bool encode(const std::string &phone, const std::string &utf8,
 }
 
 } // namespace sms
+
+#include "AtParser.h"
+#include <cstdio>
+
+namespace sms {
+namespace {
+    int nibble(char c) {
+        if (c >= '0' && c <= '9') {
+            return c - '0';
+        }
+        if (c >= 'A' && c <= 'F') {
+            return c - 'A' + 10;
+        }
+        if (c >= 'a' && c <= 'f') {
+            return c - 'a' + 10;
+        }
+        return -1;
+    }
+    void appendPoint(std::string& out, unsigned cp) {
+        if (cp < 128) {
+            out += char(cp);
+            return;
+        }
+        int shift = cp < 2048 ? 6 : cp < 65536 ? 12
+                                               : 18;
+        out += char((shift == 6 ? 0xc0 : shift == 12 ? 0xe0
+                                                     : 0xf0)
+                    | (cp >> shift));
+        while (shift) {
+            shift -= 6;
+            out += char(0x80 | ((cp >> shift) & 63));
+        }
+    }
+    std::string septets(const uint8_t* bytes, size_t first, size_t count) {
+        std::string units;
+        for (size_t s = first; s < first + count; ++s) {
+            unsigned value = 0;
+            for (unsigned j = 0; j < 7; ++j) {
+                size_t bit = 7 * s + j;
+                value |= ((bytes[bit / 8] >> (bit % 8)) & 1) << j;
+            }
+            units += char(value);
+        }
+        return units;
+    }
+}
+
+bool deliveryText(Coding coding, const std::string& units, std::string& utf8) {
+    utf8.clear();
+    for (size_t i = 0; i < units.size();) {
+        unsigned cp = uint8_t(units[i++]);
+        if (coding == Coding::Gsm7) {
+            if (cp >= 128) {
+                return false;
+            }
+            if (cp == kEscape) {
+                if (i == units.size()) {
+                    return false;
+                }
+                unsigned ext = uint8_t(units[i++]);
+                auto e       = std::find_if(std::begin(kExtension), std::end(kExtension),
+                                            [ext](const Extension& entry) { return entry.code == ext; });
+                if (e == std::end(kExtension)) {
+                    return false;
+                }
+                cp = e->codePoint;
+            } else {
+                cp = kBasic[cp];
+            }
+        } else {
+            if (i == units.size()) {
+                return false;
+            }
+            cp = (cp << 8) | uint8_t(units[i++]);
+            if (cp >= 0xd800 && cp <= 0xdbff) {
+                if (units.size() - i < 2) {
+                    return false;
+                }
+                unsigned lo = uint8_t(units[i]) * 256 + uint8_t(units[i + 1]);
+                if (lo < 0xdc00 || lo > 0xdfff) {
+                    return false;
+                }
+                i += 2;
+                cp = 0x10000 + (cp - 0xd800) * 1024 + lo - 0xdc00;
+            } else if (cp >= 0xdc00 && cp <= 0xdfff) {
+                return false;
+            }
+        }
+        appendPoint(utf8, cp);
+    }
+    return true;
+}
+
+bool decodeDelivery(const std::string& hex, size_t tpduLength, Delivery& out) {
+    if (hex.empty() || hex.size() % 2 || hex.size() > 512) {
+        return false;
+    }
+    std::vector<uint8_t> b;
+    for (size_t i = 0; i < hex.size(); i += 2) {
+        int a = nibble(hex[i]), c = nibble(hex[i + 1]);
+        if (a < 0 || c < 0) {
+            return false;
+        }
+        b.push_back(uint8_t(a * 16 + c));
+    }
+    size_t i = 1 + b[0];
+    if (i > b.size() || b.size() - i != tpduLength || tpduLength < 13) {
+        return false;
+    }
+    unsigned flags = b[i++];
+    if ((flags & 3) != 0) {
+        return false;
+    } // SMS-DELIVER
+    Delivery d;
+    unsigned digits = b[i++];
+    d.addressType   = b[i++];
+    size_t octets   = (digits + 1) / 2;
+    if (!digits || digits > 20 || i + octets + 10 > b.size()) {
+        return false;
+    }
+    if ((d.addressType & 0x70) == 0x50) {
+        if (!deliveryText(Coding::Gsm7, septets(&b[i], 0, digits * 4 / 7), d.sender)) {
+            return false;
+        }
+        for (unsigned char c : d.sender) {
+            if (c < 32 || c == 127) {
+                return false;
+            }
+        }
+    } else {
+        if ((d.addressType & 0x70) == 0x10) {
+            d.sender = "+";
+        }
+        for (unsigned n = 0; n < digits; ++n) {
+            unsigned v = (b[i + n / 2] >> (4 * (n % 2))) & 15;
+            if (v == 15) {
+                return false;
+            }
+            d.sender += "0123456789*#abc"[v];
+        }
+    }
+    i += octets;
+    d.pid = b[i++];
+    d.dcs = b[i++];
+    unsigned alphabet;
+    if ((d.dcs & 0x80) == 0 && !(d.dcs & 0x20)) {
+        alphabet = (d.dcs >> 2) & 3;
+    } else if ((d.dcs & 0xf0) == 0xf0) {
+        alphabet = (d.dcs >> 2) & 1;
+    } else if (d.dcs >= 0xc0 && d.dcs < 0xf0) {
+        alphabet = d.dcs >= 0xe0 ? 2 : 0;
+    } else {
+        return false;
+    }
+    if (alphabet != 0 && alphabet != 2) {
+        return false;
+    }
+    d.coding  = alphabet == 2 ? Coding::Ucs2 : Coding::Gsm7;
+    bool west = b[i + 6] & 8;
+    b[i + 6] &= 0xf7;
+    unsigned t[7];
+    for (auto& v : t) {
+        unsigned x = b[i++];
+        if ((x & 15) > 9 || (x >> 4) > 9) {
+            return false;
+        }
+        v = (x & 15) * 10 + (x >> 4);
+    }
+    char scts[32];
+    snprintf(scts, sizeof(scts), "%02u/%02u/%02u,%02u:%02u:%02u%c%02u", t[0], t[1], t[2], t[3], t[4], t[5], west ? '-' : '+', t[6]);
+    if (!at::parseScts(scts, &d.timestamp)) {
+        return false;
+    }
+    size_t length = b[i++], bytes = alphabet == 2 ? length : (length * 7 + 7) / 8;
+    if (bytes > 140 || bytes != b.size() - i) {
+        return false;
+    }
+    size_t header = 0;
+    if (flags & 0x40) {
+        if (!bytes || (header = 1 + b[i]) > bytes) {
+            return false;
+        }
+        for (size_t pos = 1; pos < header;) {
+            if (header - pos < 2) {
+                return false;
+            }
+            unsigned ie = b[i + pos++], len = b[i + pos++];
+            if (len > header - pos) {
+                return false;
+            }
+            if (ie == 0 || ie == 8) {
+                if (d.referenceBits || len != (ie == 0 ? 3 : 4)) {
+                    return false;
+                }
+                d.referenceBits = ie == 0 ? 8 : 16;
+                d.reference     = b[i + pos];
+                if (ie == 8) {
+                    d.reference = d.reference * 256 + b[i + pos + 1];
+                }
+                d.total    = b[i + pos + len - 2];
+                d.sequence = b[i + pos + len - 1];
+                if (!d.total || !d.sequence || d.sequence > d.total) {
+                    return false;
+                }
+            } else {
+                return false;
+            } // No decoder for port-addressed / language-table data.
+            pos += len;
+        }
+    }
+    if (alphabet == 2) {
+        if ((bytes - header) % 2) {
+            return false;
+        }
+        d.units.assign(reinterpret_cast<const char*>(b.data() + i + header), bytes - header);
+    } else {
+        size_t skip = (header * 8 + 6) / 7;
+        if (skip > length) {
+            return false;
+        }
+        d.units = septets(b.data() + i, skip, length - skip);
+    }
+    out = std::move(d);
+    return true;
+}
+}

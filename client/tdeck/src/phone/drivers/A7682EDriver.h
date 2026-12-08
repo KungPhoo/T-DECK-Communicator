@@ -139,6 +139,8 @@ public:
   // the receiving phone shows as one.
   bool sendSms(const std::string &phone, const std::string &body) override;
   bool pollSms(SmsMessage &out) override;
+  using ReceiveSink = bool (*)(const sms::Delivery&);
+  void setReceiveSink(ReceiveSink sink) { receiveSink_ = sink; }
   uint32_t lastQueuedSms() const { return lastQueuedSms_; }
   uint32_t lastSentSms() const { return lastSentSms_; }
   bool smsQueued(uint32_t id) const;
@@ -300,7 +302,7 @@ private:
   bool wantsSomething() const;
   void noteSendFailure(const std::string &phone, const std::string &reason);
   void smsFail(const std::string &reason);
-  void smsRestoreTextMode();
+  void smsRestorePduMode();
   void smsStartPart();
   void queueSms(const SmsMessage &sms);
   void finishPowerOff();
@@ -399,16 +401,19 @@ private:
   std::deque<Outgoing> outbox_;
   std::deque<SmsMessage> inbox_;
   std::deque<SmsFailure> failures_;
-  std::deque<int> cmtiPending_; // storage slots announced by +CMTI, to be read
-  bool drainInboxPending_ =
-      false; // read what lies on the SIM: after registration and after a
-             // message that did not parse
-  at::ParsedSms parsed_[2];
-  at::SmsResponseParser smsParser_;
-  int readingIndex_ = -1;
-  int deleteIndex_[2] = {-1, -1};
-  size_t deleteCount_ = 0;
-  size_t deleteCursor_ = 0;
+  struct SmsSlot {
+      bool sim;
+      int index;
+  };
+  void enqueueSlot(bool sim, int index);
+  bool storeDelivery(const sms::Delivery& delivery);
+  std::deque<SmsSlot> cmtiPending_;
+  bool drainInboxPending_ = false, scanSim_ = true;
+  SmsSlot reading_ { true, -1 };
+  int tpduLength_ = 0;
+  std::string readPdu_;
+  ReceiveSink receiveSink_ = nullptr;
+  at::Deadline retryInbox_;
   size_t partIndex_ = 0;
   uint8_t smsReference_ = 0; // the concatenation reference of the last text
                              // that needed several parts

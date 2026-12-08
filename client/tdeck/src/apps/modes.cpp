@@ -19,7 +19,7 @@ void modesPage() {
 }
 
 static void powerOff() {
-    if (networkBusy() || haveSms || hw.modem.hasPendingSms() || incomingCall || activeCall || hw.modem.state() == ModemState::Dialing) {
+    if (networkBusy() || hw.modem.hasPendingSms() || incomingCall || activeCall || hw.modem.state() == ModemState::Dialing) {
         say("Device busy. Try again.");
         return;
     }
