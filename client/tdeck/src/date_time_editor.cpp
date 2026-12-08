@@ -85,15 +85,14 @@ DateTimeEditor::Result DateTimeEditor::press(uint32_t key, const std::tm& now) {
         screen = Main;
         return Result::Editing;
     }
-    const bool enter = key == '\r' || key == ok;
     if (key >= 'a' && key <= 'z') {
         key -= 'a' - 'A';
     }
     if (screen == Main) {
-        if (enter) {
+        if (key == ok) {
             return Result::Save;
         }
-        if (key == '\b') {
+        if (key == 'C') {
             cleared = true;
         } else if (key == 'W') {
             screen = date ? Years : Hours;
@@ -125,10 +124,12 @@ DateTimeEditor::Result DateTimeEditor::press(uint32_t key, const std::tm& now) {
                 digits += char(key);
             }
             invalid = false;
-        } else if (key == '\b' && !digits.empty()) {
-            digits.pop_back();
+        } else if (key == '\b') {
+            if (!digits.empty()) {
+                digits.pop_back();
+            }
             replace = invalid = false;
-        } else if (enter) {
+        } else if (key == ok) {
             int n = part(digits, 0, digits.size());
             if (digits.empty() || n < (screen == Minute ? 0 : 1) || n > maximum()) {
                 invalid = replace = true;
@@ -200,7 +201,7 @@ std::vector<Text> DateTimeEditor::rows() const {
         put(4, 2, cleared ? "(empty)" : date ? std::string(weekdays[weekday(year, month, day)]) + ", " + std::to_string(day) + " " + months[month - 1]
                                              : value());
         put(7, 2, date ? "[T]Today    [N]Tomorrow" : "[T]Now");
-        put(9, 2, "Del Clear");
+        put(9, 2, "[C]Clear");
     } else if (screen == Years || screen == Months || screen == Hours) {
         int count = screen == Years ? 22 : screen == Months ? 12
                                                             : 24;
@@ -224,7 +225,8 @@ std::vector<Text> DateTimeEditor::rows() const {
             put(9, 2, "Enter a value in range");
         }
     }
-    put(13, 2, screen == Months || screen == Years || screen == Hours ? "Esc Back" : "RET OK          Esc Cancel");
+    const Text legend = screen == Months || screen == Years || screen == Hours ? U"⎈⇦ back" : U"⎈↲ save | ⎈⇦ exit";
+    std::copy(legend.begin(), legend.end(), result[13].begin() + 2);
     return result;
 }
 } // namespace term
