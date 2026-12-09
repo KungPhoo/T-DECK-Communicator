@@ -6,7 +6,7 @@
 namespace client {
 
 void openUsbDrive() {
-    dialog("Share the entire SD card with the computer? Calls and apps pause.", []() {
+    dialog("Share the entire SD card with the computer? Calls and apps pause.", [](){
         if (!sdOK || networkBusy() || hw.modem.hasPendingSms() || incomingCall || activeCall || hw.modem.state() == ModemState::Dialing) {
             say(sdOK ? "Device busy. Try again." : "No SD card mounted");
             return;
@@ -30,12 +30,14 @@ bool beginUsbMode() {
         line(5, "Eject the card on the computer");
         line(6, "before unplugging or resetting.");
         hw.display.endFrame();
+        hw.display.requestFullRefresh();
         if (!usbDrive::begin()) {
             hw.display.beginFrame();
             line(0, "USB drive", true);
             line(3, "USB or SD setup failed.");
             line(5, "Press Enter to return.");
             hw.display.endFrame();
+            hw.display.requestFullRefresh();
             usbDrive::ejected.store(true);
         }
         return true;
@@ -55,6 +57,7 @@ bool serviceUsbMode() {
                 line(3, "SD card ejected.");
                 line(5, "Press Enter to return.");
                 hw.display.endFrame();
+                hw.display.requestFullRefresh();
             }
             showedExit = true;
         }

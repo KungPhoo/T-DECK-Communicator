@@ -48,8 +48,15 @@ std::unique_ptr<Request> request;
 std::string token, userId, revision, ca, notice, outFile;
 Text lockedText;
 size_t editTop = 0;
-bool dirty = true, kbdLocked = false, editing = false, secret = false,
-     choosing = false, sdOK = false, configured = false;
+bool dirty = true, kbdLocked = false, editing = false, showPasswords = false,
+     emojiPicker = false, sdOK = false, configured = false;
+
+// choosing
+// Emoji Picker:        ABCDEFGHIJKLMNOPQRSTUVWXYZ
+const Text emojiSymbols1 = U"ä😊😉😆€°★❤→←↑↓☺😀ö😂🤣👍ß😭ü🙏😘🥰😍😁";
+const Text emojiSymbols2 = U"Ä😀💩😃😎🤠🥶🤢😴😜😗😙😠🤗Ö😮🥲🙂🤔😋Ü😅😄🤩🐎🤷";
+
+
 std::string negotiatedSmsRoom;
 bool homePollPending = false;
 bool autoOpen        = true;
@@ -142,7 +149,7 @@ void beginView(View v) {
     homePollPending = v == View::Device;
     view            = v;
     page            = Page { };
-    editing = choosing = pickingDateTime = false;
+    editing = emojiPicker = pickingDateTime = false;
     modal.clear();
     yes = { };
     no  = { };
@@ -319,7 +326,7 @@ void startEdit(int id, std::string title, std::string value, bool multi,
     editor     = std::move(next);
     editId     = id;
     editTitle  = title;
-    secret     = hide && !enabled("show_passwords");
+    showPasswords     = hide && !enabled("show_passwords");
     editing    = true;
     notice.clear();
     dirty = true;
@@ -716,8 +723,7 @@ void activate(int id) {
     default: break;
     }
 }
-//                     abcdefghijklmnopqrstuvwxyz
-const Text symbols = U"äöüÄÖÜß€°★❤→←↑↓☺😀😂🤣👍😭🙏😘🥰😍😊";
+
 
 void home() {
     autoOpen = false;
@@ -807,7 +813,7 @@ void key(uint32_t c) {
     if (!c) {
         return;
     }
-    if ((c == 'q' || c == 'Q') && ((!editing && !choosing) || callVisible() || !modal.empty())) {
+    if ((c == 'q' || c == 'Q') && ((!editing && !emojiPicker) || callVisible() || !modal.empty())) {
         home();
         return;
     }
@@ -857,13 +863,17 @@ void key(uint32_t c) {
         }
         return;
     }
-    if (choosing) {
+    if (emojiPicker) {
         if (c == 27 || c == '\b') {
-            choosing = false;
+            emojiPicker = false;
             keyboard.untoggleAllKeys();
-        } else if (c >= 'a' && c < 'a' + symbols.size()) {
-            editor.key(symbols[c - 'a']);
-            choosing = false;
+        } else if (c >= 'a' && c < 'a' + emojiSymbols1.size()) {
+            editor.key(emojiSymbols1[c - 'a']);
+            emojiPicker = false;
+            keyboard.untoggleAllKeys();
+        } else if (c >= 'A' && c < 'Z' + emojiSymbols2.size()) {
+            editor.key(emojiSymbols2[c - 'A']);
+            emojiPicker = false;
             keyboard.untoggleAllKeys();
         }
         return;
@@ -873,7 +883,7 @@ void key(uint32_t c) {
             c = ' ';
         }
         if (c == picker) {
-            choosing = true;
+            emojiPicker = true;
             return;
         }
         if (c == ok) {
@@ -949,7 +959,7 @@ void touchInput(ui::Input in) {
                 smsPage();
             }
         } else if (in.key == ui::Key::Inbox) {
-            if (!editing && !choosing) {
+            if (!editing && !emojiPicker) {
                 home();
             }
         } else if (view == View::Web && !editing && modal.empty() && !callVisible() && !request) {
@@ -1119,8 +1129,9 @@ void draw() {
         for (const auto& text : dateTimeEditor.rows()) {
             line(row++, text);
         }
-    } else if (choosing) {
+    } else if (emojiPicker) {
         line(2, "Select a character");
+        const term::Text& symbols = keyboard.shift ? emojiSymbols2 : emojiSymbols1;
         for (size_t i = 0; i < symbols.size(); ++i) {
             int x = (i % 2) * 15, y = 3 + i / 2;
             hw.cell(x, y, 'a' + i);
@@ -1136,7 +1147,7 @@ void draw() {
             for (size_t col = 0; col < width && start + col <= end; ++col) {
                 size_t index = start + col;
                 char32_t c   = index < end && editor.text[index] != '\n'
-                                 ? (secret ? '*' : editor.text[index])
+                                 ? (showPasswords ? '*' : editor.text[index])
                                  : ' ';
                 hw.cell(col, 3 + y,
                         c | (index == editor.cursor && editTop + y == focus.row ? inverse : 0));

@@ -118,7 +118,7 @@ static void openFile(bool edit) {
         editId     = -2;
         editTitle  = name;
         editing    = true;
-        secret     = false;
+        showPasswords     = false;
         dirty      = true;
         if (trimmed) {
             say("Trimmed to 1M characters");
