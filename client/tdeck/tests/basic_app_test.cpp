@@ -44,6 +44,16 @@ int main() {
     assert(submit(R"(PRINT "Hello!")") == NEED_INPUT);
     assert(submit("PRINT !Hello!") == ERROR);
 
+    basicSendInput(R"(10 print "MiX!":rem abc)");
+    assert(basicStep() == NEED_INPUT);
+    assert(submit(R"(save "Mixed.bas")") == NEED_INPUT);
+    assert(files.at("Mixed.bas") == "10 PRINT \"MiX!\":REM ABC\n");
+    files["/tools/demo.BaS"] = "20 input a$\n30 print \"hello\";a$\n";
+    assert(submit(R"(load "/tools/demo.BaS")") == NEED_INPUT && basicLastLine() == 30);
+    assert(submit("run") == OK && basicStep() == NEED_INPUT);
+    basicSendInput("Mixed Case");
+    assert(basicStep() == OK && basicStep() == NEED_INPUT);
+
     BASIC_TDECK screen;
     screen.print(std::string(term::width, 'A').c_str());
     screen.print("\n\r\tβ");

@@ -4,7 +4,7 @@
 
 namespace client {
 constexpr int basicEditId = -3;
-void openBasic();
+void openBasic(const std::string& path = { });
 void closeBasic();
 void serviceBasic(uint32_t now);
 void stopBasic();

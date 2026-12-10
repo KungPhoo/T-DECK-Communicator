@@ -611,11 +611,12 @@ struct Interpreter {
         check(program.count(n), "UNDEFINED LINE");
         return { n };
     }
-    static void fixCase(std::string s){
-        bool quoted=false;
-        for(auto& c : s){
-            if(quote(c)){quoted=!quoted;}
-            else if(!quoted && c < 0x7f && c>' '){
+    static void fixCase(Str& text) {
+        bool quoted = false;
+        for (char& c : text) {
+            if (quote(c)) {
+                quoted = !quoted;
+            } else if (!quoted) {
                 c = upper(c);
             }
         }
@@ -1101,8 +1102,15 @@ void basicReset(BASIC_OS* os) {
         os->STATUS = 0;
     }
 }
-void basicSendInput(const Str& str) {
-    machine.nextInput = str;
+void basicSendInput(Str str, bool echo) {
+    if (basicDirectMode()) {
+        Interpreter::fixCase(str);
+    }
+    if (echo && pOs) {
+        pOs->print(str.c_str());
+        pOs->print("\n");
+    }
+    machine.nextInput = std::move(str);
     machine.submitted = true;
 }
 void basicStop() {
