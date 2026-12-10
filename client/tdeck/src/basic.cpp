@@ -35,7 +35,7 @@ using Vec = std::vector<T>;
 template <class K, class V>
 using Map = std::map<K, V>;
 
-bool quote(char c) { return c == '"' || c == '!'; }
+bool quote(char c) { return c == '"'; }
 
 void check(bool ok, const char* error = "SYNTAX") {
     if (!ok) {
