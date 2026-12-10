@@ -13,11 +13,15 @@ void device() {
     act("modes", "Modes"); br();
     act("usb", "USB drive"); br();
     act("info", "Info"); br();
+    act("basic", "BASIC");
+    br();
     page.layout();
 }
 
 void openDeviceApp(const std::string& target) {
-    if (target == "usb") {
+    if (target == "basic") {
+        openBasic();
+    } else if (target == "usb") {
         openUsbDrive();
     } else if (target == "info") {
         beginView(View::Info);

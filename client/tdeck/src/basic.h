@@ -23,7 +23,8 @@ enum StepResult {
     OK         = 0,
     NEED_INPUT = 1,
     QUIT       = 2,
-    NEED_RESET = 3
+    NEED_RESET = 3,
+    ERROR      = 4
 };
 
 // reset and initialize the BASIC interpreter
@@ -34,5 +35,8 @@ void basicSendInput(const std::string& str);
 
 // step through the next command
 StepResult basicStep();
-
+void basicStop();
+const std::string& basicError();
+bool basicDirectMode();
+int basicLastLine();
 };

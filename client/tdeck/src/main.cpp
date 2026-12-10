@@ -47,7 +47,6 @@ Job job;
 std::unique_ptr<Request> request;
 std::string token, userId, revision, ca, notice, outFile;
 Text lockedText;
-size_t editTop = 0;
 bool dirty = true, kbdLocked = false, editing = false, showPasswords = false,
      emojiPicker = false, sdOK = false, configured = false;
 
@@ -146,6 +145,9 @@ void decide(bool accept) {
     dirty = true;
 }
 void beginView(View v) {
+    if (view == View::Basic && v != View::Basic) {
+        closeBasic();
+    }
     homePollPending = v == View::Device;
     view            = v;
     page            = Page { };
@@ -332,6 +334,10 @@ void startEdit(int id, std::string title, std::string value, bool multi,
     dirty = true;
 }
 void commitEdit() {
+    if (editId == basicEditId) {
+        submitBasic();
+        return;
+    }
     if (editId < 0) {
         commitFileEdit();
         return;
@@ -813,6 +819,10 @@ void key(uint32_t c) {
     if (!c) {
         return;
     }
+    if ((c == 'q' || c == 'Q') && view == View::Basic && !editing && !callVisible() && modal.empty()) {
+        stopBasic();
+        return;
+    }
     if ((c == 'q' || c == 'Q') && ((!editing && !emojiPicker) || callVisible() || !modal.empty())) {
         home();
         return;
@@ -884,6 +894,10 @@ void key(uint32_t c) {
         }
         if (c == picker) {
             emojiPicker = true;
+            return;
+        }
+        if (editId == basicEditId) {
+            basicEditorKey(c);
             return;
         }
         if (c == ok) {
@@ -1104,6 +1118,27 @@ void drawStatusBar(){
     line(1, notice);
 }
 
+void drawEditorRows(int first, int count) {
+    auto focus     = editor.location(editor.cursor);
+    size_t editTop = focus.row >= size_t(count) ? focus.row - count + 1 : 0;
+    size_t start   = editor.rowStart(editTop);
+    for (int y = 0; y < count; ++y) {
+        size_t end = editor.rowEnd(start);
+        for (size_t col = 0; col < width && start + col <= end; ++col) {
+            size_t index = start + col;
+            char32_t c   = index < end && editor.text[index] != '\n'
+                             ? (showPasswords ? '*' : editor.text[index])
+                             : ' ';
+            hw.cell(col, first + y,
+                    c | (index == editor.cursor && editTop + y == focus.row ? inverse : 0));
+        }
+        if (end == start || (end == editor.text.size() && focus.row <= editTop + y)) {
+            break;
+        }
+        start = end;
+    }
+}
+
 void draw() {
     dirty = false;
     hw.display.beginFrame();
@@ -1145,26 +1180,11 @@ void draw() {
             hw.cell(x, y, 'a' + i);
             hw.cell(x + 2, y, symbols[i]);
         }
+    } else if (view == View::Basic) {
+        drawBasic();
     } else if (editing) {
         line(2, editTitle);
-        auto focus   = editor.location(editor.cursor);
-        editTop      = focus.row >= height - 1 ? focus.row - height + 2 : 0;
-        size_t start = editor.rowStart(editTop);
-        for (int y = 0; y < height - 1; ++y) {
-            size_t end = editor.rowEnd(start);
-            for (size_t col = 0; col < width && start + col <= end; ++col) {
-                size_t index = start + col;
-                char32_t c   = index < end && editor.text[index] != '\n'
-                                 ? (showPasswords ? '*' : editor.text[index])
-                                 : ' ';
-                hw.cell(col, 3 + y,
-                        c | (index == editor.cursor && editTop + y == focus.row ? inverse : 0));
-            }
-            if (end == start || (end == editor.text.size() && focus.row <= editTop + y)) {
-                break;
-            }
-            start = end;
-        }
+        drawEditorRows(3, height - 1);
         line(footer, "⎈↲ save | ⎈⇦ exit", true);
     } else if (view == View::Info) {
         drawInfo();
@@ -1516,6 +1536,7 @@ void loop() {
                                     { "revision", revision }
         });
     }
+    serviceBasic(now);
     if (dirty) {
         draw();
     }
