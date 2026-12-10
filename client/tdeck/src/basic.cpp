@@ -35,7 +35,7 @@ using Vec = std::vector<T>;
 template <class K, class V>
 using Map = std::map<K, V>;
 
-constexpr const char QUOT = 0x21; // quote character
+bool quote(char c) { return c == '"' || c == '!'; }
 
 void check(bool ok, const char* error = "SYNTAX") {
     if (!ok) {
@@ -158,8 +158,8 @@ struct Tokens {
                         ++n;
                     }
                 }
-            } else if (c == QUOT) {
-                auto end = source.find(QUOT, n);
+            } else if (quote(c)) {
+                auto end = source.find(c, n);
                 n        = end == View::npos ? source.size() : end + 1;
             } else if ((c == '<' || c == '>') && n < source.size() && (source[n] == '=' || (c == '<' && source[n] == '>'))) {
                 ++n;
@@ -220,7 +220,8 @@ using Program             = Map<int, Str>;
 // Split one instruction, preserving colons inside strings and REM comments.
 View instruction(View line, size_t& offset) {
     size_t start = offset;
-    bool quoted = false, statementStart = true;
+    char quoted         = 0;
+    bool statementStart = true;
     while (offset < line.size()) {
         char c = line[offset];
         if (!quoted && c == ':') {
@@ -238,8 +239,8 @@ View instruction(View line, size_t& offset) {
             }
             statementStart = token.size() == 4 && identifier(token) == "THEN";
         } else {
-            if (c == QUOT) {
-                quoted = !quoted;
+            if (c == quoted || (!quoted && quote(c))) {
+                quoted = quoted ? 0 : c;
             }
             if (c != ' ' && c != '\t') {
                 statementStart = false;
@@ -256,11 +257,11 @@ View instruction(View line, size_t& offset) {
 // One CSV field. Embedded commas and doubled quotes are allowed in quoted fields.
 Str field(View s, size_t& pos, bool multiline = false) {
     size_t start = pos;
-    bool quoted  = false;
+    char quoted  = 0;
     while (pos < s.size()) {
         char c = s[pos];
-        if (c == QUOT) {
-            quoted = !quoted;
+        if (c == quoted || (!quoted && quote(c))) {
+            quoted = quoted ? 0 : c;
         }
         if (!quoted && (c == ',' || (multiline && (c == '\n' || c == '\r')))) {
             break;
@@ -272,15 +273,15 @@ Str field(View s, size_t& pos, bool multiline = false) {
     if (pos < s.size() && s[pos++] == '\r' && pos < s.size() && s[pos] == '\n') {
         ++pos;
     }
-    if (v.empty() || v.front() != QUOT) {
+    if (v.empty() || !quote(v.front())) {
         return Str(v);
     }
-    check(v.size() >= 2 && v.back() == QUOT, "BAD DATA");
+    check(v.size() >= 2 && v.back() == v.front(), "BAD DATA");
     Str out;
     for (size_t i = 1; i + 1 < v.size(); ++i) {
-        if (v[i] == QUOT) {
+        if (v[i] == v.front()) {
             ++i;
-            check(i + 1 < v.size() && v[i] == QUOT, "BAD DATA");
+            check(i + 1 < v.size() && v[i] == v.front(), "BAD DATA");
         }
         out += v[i];
     }
@@ -478,9 +479,9 @@ struct Interpreter {
         }
         View tok = t.token;
         check(!tok.empty());
-        if (tok.front() == QUOT) {
+        if (quote(tok.front())) {
             t.advance();
-            return Str(tok.substr(1, tok.size() - 1 - (tok.size() > 1 && tok.back() == QUOT)));
+            return Str(tok.substr(1, tok.size() - 1 - (tok.size() > 1 && tok.back() == tok.front())));
         }
         if (digit(tok.front()) || tok.front() == '.') {
             t.advance();
@@ -699,7 +700,7 @@ struct Interpreter {
         }
     }
     void reading(Tokens& t, const Str& cmd, File* f) {
-        if (cmd == "INPUT" && !t.token.empty() && t.token.front() == QUOT) {
+        if (cmd == "INPUT" && !t.token.empty() && quote(t.token.front())) {
             output(string(atom(t)));
             t.need(";");
         }
@@ -711,57 +712,57 @@ struct Interpreter {
         if (cmd == "READ") {
             indexData();
         }
-        for (;;) {
-            Str line;
-            size_t pos    = 0;
-            bool needLine = true;
-            Vec<Value> values;
-            try {
-                for (const auto& r : refs) {
-                    Str s;
-                    if (cmd == "READ") {
-                        check(datum < data.size(), "OUT OF DATA");
-                        s = data[datum++];
-                    } else if (f) {
-                        if (f->pos == f->bytes.size()) {
-                            pOs->STATUS = 64;
-                            check(cmd == "GET", "END OF FILE");
-                        } else {
-                            if (cmd == "GET") {
-                                size_t start = f->pos;
-                                next(f->bytes, f->pos);
-                                s = f->bytes.substr(start, f->pos - start);
-                            } else {
-                                s = field(f->bytes, f->pos, true);
-                            }
-                            pOs->STATUS = f->pos == f->bytes.size() ? 64 : 0;
-                        }
-                    } else {
-                        if (needLine) {
-                            output(values.empty() ? "? " : "?? ");
-                            line   = input();
-                            column = 0;
-                            pos    = 0;
-                            skip(line, 0, line.size());
-                        }
-                        size_t before = pos;
-                        s             = field(line, pos);
-                        needLine      = pos == line.size() && (before == pos || line.empty() || line.back() != ',');
-                    }
-                    values.push_back(stringName(r.name) ? Value(s) : Value(s.empty() ? 0.0 : decimal(s, true)));
-                }
-            } catch (const char* error) {
-                if (cmd != "INPUT" || f || View(error) != "BAD DATA") {
-                    throw;
-                }
-                output("?REDO FROM START\n");
-                continue;
-            }
-            for (size_t i = 0; i < refs.size(); ++i) {
-                assign(refs[i], std::move(values[i]));
-            }
+        if (cmd == "INPUT" && !f) {
+            inputRefs = std::move(refs);
+            inputValues.clear();
+            output("? ");
             return;
         }
+        Vec<Value> values;
+        for (const auto& r : refs) {
+            Str value;
+            if (cmd == "READ") {
+                check(datum < data.size(), "OUT OF DATA");
+                value = data[datum++];
+            } else if (f->pos == f->bytes.size()) {
+                pOs->STATUS = 64;
+                check(cmd == "GET", "END OF FILE");
+            } else {
+                if (cmd == "GET") {
+                    size_t start = f->pos;
+                    next(f->bytes, f->pos);
+                    value = f->bytes.substr(start, f->pos - start);
+                } else {
+                    value = field(f->bytes, f->pos, true);
+                }
+                pOs->STATUS = f->pos == f->bytes.size() ? 64 : 0;
+            }
+            values.push_back(stringName(r.name) ? Value(value) : Value(value.empty() ? 0.0 : decimal(value, true)));
+        }
+        for (size_t i = 0; i < refs.size(); ++i) {
+            assign(refs[i], std::move(values[i]));
+        }
+    }
+
+    void acceptInput(const Str& line) {
+        size_t pos = 0;
+        bool more;
+        do {
+            size_t start  = pos;
+            auto value    = field(line, pos);
+            more          = pos < line.size() || (pos > start && line[pos - 1] == ',');
+            const auto& r = inputRefs[inputValues.size()];
+            inputValues.push_back(stringName(r.name) ? Value(value) : Value(value.empty() ? 0.0 : decimal(value, true)));
+            if (inputValues.size() == inputRefs.size()) {
+                for (size_t i = 0; i < inputRefs.size(); ++i) {
+                    assign(inputRefs[i], std::move(inputValues[i]));
+                }
+                inputRefs.clear();
+                inputValues.clear();
+                return;
+            }
+        } while (more);
+        output("?? ");
     }
     void statement(Tokens& t) {
         if (t.token.empty()) {
@@ -1001,41 +1002,55 @@ struct Interpreter {
         t.end();
     }
 
-    bool inputMode = true;
-    std::string nextInput;
+    Vec<Ref> inputRefs;
+    Vec<Value> inputValues;
+    bool submitted = false;
+    Str nextInput, error;
 
-    std::string input() {
-        std::string s(nextInput);
+    void stop() {
+        pc = { };
+        inputRefs.clear();
+        inputValues.clear();
+        submitted = false;
         nextInput.clear();
-        return s;
     }
 
-    void cycleOnce() {
-        current = -1;
+    StepResult cycleOnce() {
+        error.clear();
         try {
-            if (pc.line == -2) {
-                inputMode = true;
-            }
-            if (inputMode) {
-                Str direct = input();
+            if (!inputRefs.empty() || pc.line == -2) {
+                if (!submitted) {
+                    return NEED_INPUT;
+                }
+                submitted  = false;
+                Str direct = std::move(nextInput);
                 column     = 0;
                 skip(direct, 0, direct.size());
-                View s = trim(direct);
-                if (s.empty()) {
-                    return;
+                if (!inputRefs.empty()) {
+                    try {
+                        acceptInput(direct);
+                    } catch (const char* reason) {
+                        if (View(reason) != "BAD DATA") {
+                            throw;
+                        }
+                        inputValues.clear();
+                        error = "?REDO FROM START";
+                        return ERROR;
+                    }
+                    return !inputRefs.empty() || pc.line == -2 ? NEED_INPUT : OK;
                 }
-                // program a line
+                current = -1;
+                View s  = trim(direct);
+                if (s.empty()) {
+                    return NEED_INPUT;
+                }
                 if (digit(s.front())) {
                     edit(program, s);
                     clear();
-                    return;
+                    return NEED_INPUT;
                 }
-
-                // perform immediate mode command next
-                pc        = { -1, 0, std::make_shared<Str>(std::move(direct)) };
-                inputMode = false;
+                pc = { -1, 0, std::make_shared<Str>(std::move(direct)) };
             }
-
             // perform one operation
             if (pc.line != -2) {
                 current         = pc.line;
@@ -1048,42 +1063,44 @@ struct Interpreter {
                 Tokens t(code);
                 statement(t);
             }
-        } catch (const char* error) {
-            resume = { };
-            output("?" + Str(error) + " ERROR" + (current < 0 ? Str { } : " IN " + std::to_string(current)) + "\n");
+        } catch (const char* reason) {
+            error = "?" + Str(reason) + " ERROR" + (current < 0 ? Str { } : " IN " + std::to_string(current));
         } catch (const std::bad_alloc&) {
-            resume = { };
-            pOs->print("?OUT OF MEMORY\n");
+            error = "?OUT OF MEMORY";
         } catch (const std::length_error&) {
-            resume = { };
-            pOs->print("?STRING OR ARRAY TOO LARGE\n");
+            error = "?STRING OR ARRAY TOO LARGE";
         }
+        if (!error.empty()) {
+            resume = { };
+            stop();
+            return ERROR;
+        }
+        if (quit) {
+            return QUIT;
+        }
+        return !inputRefs.empty() || pc.line == -2 ? NEED_INPUT : OK;
     }
 };
 
-
-static BASIC::Interpreter machine;
+static Interpreter machine;
 
 void basicReset(BASIC_OS* os) {
     pOs = os;
-    machine.newCommand();
-}
-void basicSendInput(const std::string& str) {
-    if (pOs) {
-        machine.nextInput = str;
+    machine = Interpreter { };
+    if (os) {
+        os->STATUS = 0;
     }
 }
-BASIC::StepResult basicStep() {
-    if (pOs == nullptr) {
-        return BASIC::NEED_RESET;
-    }
-    machine.cycleOnce();
-    if (machine.inputMode) {
-        return BASIC::NEED_INPUT;
-    }
-    if (machine.quit) {
-        return BASIC::QUIT;
-    }
-    return BASIC::OK;
+void basicSendInput(const Str& str) {
+    machine.nextInput = str;
+    machine.submitted = true;
 }
+void basicStop() {
+    machine.resume = machine.pc;
+    machine.stop();
+}
+bool basicDirectMode() { return machine.inputRefs.empty() && machine.pc.line == -2; }
+int basicLastLine() { return machine.program.empty() ? 0 : machine.program.rbegin()->first; }
+const std::string& basicError() { return machine.error; }
+StepResult basicStep() { return pOs ? machine.cycleOnce() : NEED_RESET; }
 } // namespace BASIC

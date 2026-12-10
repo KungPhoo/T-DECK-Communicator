@@ -16,7 +16,8 @@ enum class View { Device,
                   Reader,
                   Sms,
                   Modes,
-                  Info };
+                  Info,
+                  Basic };
 enum class Job { Login,
                  Page,
                  Poll,
@@ -42,6 +43,7 @@ extern int battery, unread, editId;
 extern uint32_t pollInterval;
 extern std::vector<std::string> playlist;
 extern size_t track;
+bool callVisible();
 bool networkBusy();
 bool networkReady();
 bool startRequest(Job kind, Fields fields);
@@ -62,6 +64,7 @@ void startEdit(int id, std::string title, std::string value, bool multi, bool hi
 void line(int y, const std::string& text, bool inverse = false);
 const std::string& scrollFooterText();
 void draw();
+void drawEditorRows(int first, int count);
 int wifiPercent();
 void flashMessage();
 void play();
