@@ -41,6 +41,9 @@ int main() {
     assert(basicStep() == NEED_INPUT && basicLastLine() == 0);
     assert(submit("PRINT \"hi!🙂\"") == NEED_INPUT);
 
+    assert(submit(R"(PRINT "Hello!")") == NEED_INPUT);
+    assert(submit("PRINT !Hello!") == ERROR);
+
     BASIC_TDECK screen;
     screen.print(std::string(term::width, 'A').c_str());
     screen.print("\n\r\tβ");
