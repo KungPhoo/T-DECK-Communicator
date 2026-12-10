@@ -520,7 +520,8 @@ struct Interpreter {
             body.end();
             return y;
         }
-        static constexpr View names = " ABS ASC ATN CHR$ COS EXP INT LEFT$ LEN LOG MID$ POS RIGHT$ RND SGN SIN SQR STR$ TAN VAL ";
+        // is a function or array?
+        static constexpr View names = " ABS ASC ATN CHR$ COS FRE EXP INT LEFT$ LEN LOG MID$ POS RIGHT$ RND SGN SIN SQR STR$ TAN VAL ";
         if (names.find(" " + n + " ") == View::npos) {
             return cell({ n, indices(t) });
         }
@@ -550,6 +551,7 @@ struct Interpreter {
             return s.substr(start, end - start);
         }
         t.need(")");
+
         size_t i = 0;
         if (n == "LEN") {
             double k = 0;
@@ -584,6 +586,9 @@ struct Interpreter {
                 lastRandom = std::generate_canonical<double, 53>(random);
             }
             return lastRandom;
+        }
+        if (n == "FRE") {
+            return double(pOs->fre());
         }
         double y = n == "ABS" ? std::abs(x) : n == "ATN" ? std::atan(x)
                                         : n == "COS"     ? std::cos(x)

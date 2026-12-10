@@ -1,4 +1,5 @@
 #include "basic_impl.h"
+#include "board.hpp"
 
 char32_t BASIC_TDECK::parseNextUtf8(const char*& text) {
     if (!text || !*text) {
@@ -28,6 +29,8 @@ char32_t BASIC_TDECK::parseNextUtf8(const char*& text) {
     }
     return value;
 }
+int BASIC_TDECK::fre() {return ESP.getFreeHeap();}
+
 
 void BASIC_TDECK::newline() {
     column = 0;

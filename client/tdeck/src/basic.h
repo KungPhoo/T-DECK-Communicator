@@ -12,6 +12,8 @@ public:
     virtual std::string readFile(std::string& filename)                 = 0;
     // write file to disk. Must internally sanitize path
     virtual void writeFile(std::string& filename, const char* textUtf8) = 0;
+
+    virtual int fre() {return 0;}
     // status indicator of last disk action
     int STATUS                                                       = 0;
 };

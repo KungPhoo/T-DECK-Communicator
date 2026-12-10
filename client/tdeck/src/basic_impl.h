@@ -13,6 +13,10 @@ public:
     void print(const char* utf8Text) override;
     char32_t cell(int x, int y) const { return screen[(top + y) % rows][x]; }
     bool changed = false;
+
+    int fre();
+
+
     // in basic_app.cpp:
     std::string readFile(std::string& filename) override;
     void writeFile(std::string& filename, const char* textUtf8) override;
