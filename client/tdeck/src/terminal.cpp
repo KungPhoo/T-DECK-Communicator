@@ -538,7 +538,7 @@ uint32_t Keyboard::press(unsigned k) {
         static constexpr char32_t table[] = {
             0, U'§', '&', '|', 0, ']', '[', U'³', U'²', 0,
             U'°', 0, '`', U'´', U'✓', '%', '\\', 0, 0, '~',
-            U'^', 0, 0, 0, U'✗', '}', '{', U'©', '>', '<'
+            U'^', 0, 0, 0, U'✗', '}', '{', U'=', '>', '<'
         };
         c = k < sizeof(table) / sizeof(table[0]) ? table[k] : 0;
     } else if (alt) {
@@ -547,7 +547,7 @@ uint32_t Keyboard::press(unsigned k) {
           : k == 22           ? mute
           : k < digits.size() ? digits[k]
                               : 0;
-    } else if (mic && german) {
+    } else if (mic /* && german */) {
         c = c == 'q' ? '@'
           : c == 'u' ? (shift ? U'Ü' : U'ü')
           : c == 'o' ? (shift ? U'Ö' : U'ö')
