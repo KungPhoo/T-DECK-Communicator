@@ -35,7 +35,7 @@ using Vec = std::vector<T>;
 template <class K, class V>
 using Map = std::map<K, V>;
 
-bool quote(char c) { return c == '"' || c == '!'; }
+inline bool quote(char c) { return c == 0x22 ; }
 
 void check(bool ok, const char* error = "SYNTAX") {
     if (!ok) {
@@ -611,6 +611,15 @@ struct Interpreter {
         check(program.count(n), "UNDEFINED LINE");
         return { n };
     }
+    static void fixCase(std::string s){
+        bool quoted=false;
+        for(auto& c : s){
+            if(quote(c)){quoted=!quoted;}
+            else if(!quoted && c < 0x7f && c>' '){
+                c = upper(c);
+            }
+        }
+    }
     static void edit(Program& listing, View s) {
         s        = trim(s);
         size_t k = 0;
@@ -625,6 +634,7 @@ struct Interpreter {
             listing.erase(n);
         } else {
             listing[n] = Str(s);
+            fixCase(listing[n]);
         }
     }
     Str listing(int lo = 0, int hi = 63999) const {

@@ -10,6 +10,12 @@ BASIC_TDECK console;
 uint32_t lastFrame         = 0;
 bool firstKey              = true;
 constexpr size_t fileLimit = 1024 * 1024;
+
+void makeAbsolutePath(std::string path){
+    if(path.length()>0 && path[0] == '/'){return;}
+    path = "/documents/"+path;
+}
+
 bool validFile(const std::string& name) {
     if (!client::sdOK || !disk::basenameOK(name) || name.back() == '.') {
         return false;
@@ -21,8 +27,9 @@ bool validFile(const std::string& name) {
 }
 
 std::string BASIC_TDECK::readFile(std::string& filename) {
+    makeAbsolutePath(filename);
     std::string data;
-    STATUS = validFile(filename) && disk::read("/documents/" + filename, data, fileLimit) ? 0 : 1;
+    STATUS = validFile(filename) && disk::read(filename, data, fileLimit) ? 0 : 1;
     if (STATUS) {
         client::say("BASIC file read failed");
     }
@@ -30,7 +37,8 @@ std::string BASIC_TDECK::readFile(std::string& filename) {
 }
 
 void BASIC_TDECK::writeFile(std::string& filename, const char* text) {
-    STATUS = validFile(filename) && std::strlen(text) <= fileLimit && disk::save("/documents/" + filename, text) ? 0 : 1;
+    makeAbsolutePath(filename);
+    STATUS = validFile(filename) && std::strlen(text) <= fileLimit && disk::save( filename, text) ? 0 : 1;
     if (STATUS) {
         client::say("BASIC file write failed");
     }
