@@ -3,6 +3,14 @@
 #include <cstdint>
 
 namespace client {
+constexpr int basicEditId = -3;
+void openBasic();
+void closeBasic();
+void serviceBasic(uint32_t now);
+void stopBasic();
+void basicEditorKey(uint32_t key);
+void submitBasic();
+void drawBasic();
 void device();
 void openDeviceApp(const std::string& target);
 void webHome();
