@@ -31,7 +31,7 @@ enum StepResult {
 void basicReset(BASIC_OS* os);
 
 // send a user input, if BASIC requests one
-void basicSendInput(const std::string& str);
+void basicSendInput(std::string str, bool echo = false);
 
 // step through the next command
 StepResult basicStep();

@@ -35,15 +35,19 @@ void filesPage() {
         selected = 0;
     }
 }
-static bool audioFile(const std::string& s) {
+static std::string extension(const std::string& s) {
     auto p = s.rfind('.');
     if (p == s.npos) {
-        return false;
+        return { };
     }
     auto e = s.substr(p);
     for (auto& c : e) {
         c = tolower(c);
     }
+    return e;
+}
+static bool audioFile(const std::string& name) {
+    auto e = extension(name);
     return e == ".mp3" || e == ".wav";
 }
 
@@ -77,6 +81,10 @@ static void openFile(bool edit) {
         folder   = path.substr(0, path.size() - 1);
         selected = 0;
         filesPage();
+        return;
+    }
+    if (!edit && extension(name) == ".bas") {
+        openBasic(path);
         return;
     }
     if (!edit && name.size() > 4 && name.substr(name.size() - 4) == ".ini") {
