@@ -1071,22 +1071,9 @@ const char* barSymbol(int percent) {
     return u8"!";
 }
 
-void draw() {
-    dirty = false;
-    hw.display.beginFrame();
-    if (kbdLocked) {
-        if (callVisible()) {
-            drawDialog((incomingCall ? "Incoming call\n" : "Call connected\n") + caller, "Unlock for call controls");
-        } else {
-            for (size_t i = 1; i < lockedText.size(); ++i) {
-                hw.cell(i % width, i / width, lockedText[i]);
-            }
-        }
-        hw.cell(0, 0, lockUnreadGlyph(unread));
-        line(footer, "⎇↲ : ", true);
-        hw.display.endFrame();
-        return;
-    }
+// line 0: status bar
+// line 1: notice text
+void drawStatusBar(){
     char clockText[8] { };
     time_t now = time(nullptr);
     struct tm t { };
@@ -1115,6 +1102,27 @@ void draw() {
     decode(bar, statusText);
     line(0, statusText);
     line(1, notice);
+}
+
+void draw() {
+    dirty = false;
+    hw.display.beginFrame();
+    if (kbdLocked) {
+        if (callVisible()) {
+            drawDialog((incomingCall ? "Incoming call\n" : "Call connected\n") + caller, "Unlock for call controls");
+        } else {
+            for (size_t i = 1; i < lockedText.size(); ++i) {
+                hw.cell(i % width, i / width, lockedText[i]);
+            }
+        }
+        hw.cell(0, 0, lockUnreadGlyph(unread));
+        line(footer, "⎇↲ : ", true);
+        hw.display.endFrame();
+        return;
+    }
+
+    drawStatusBar();
+
     if (callVisible() || !modal.empty()) {
         drawDialog(callVisible() && incomingCall ? "Incoming call\n" + caller
                    : callVisible() && activeCall ? "Call connected\n" + caller

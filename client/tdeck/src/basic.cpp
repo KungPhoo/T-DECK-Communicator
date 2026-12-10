@@ -1,4 +1,4 @@
-// Portable C++17 BASIC. Call basic() from the host, with exceptions enabled.
+// Portable C++17 BASIC. Call BASIC::basicXXX() from the host, with exceptions enabled.
 // File hooks set the global STATUS (zero on success). Provide all five hooks.
 // Source is UTF-8, keywords are case-insensitive, and identifiers are ASCII.
 // Separate keywords from identifiers with spaces. Instructions may share a line.
@@ -34,6 +34,8 @@ template <class T>
 using Vec = std::vector<T>;
 template <class K, class V>
 using Map = std::map<K, V>;
+
+constexpr const char QUOT = 0x21; // quote character
 
 void check(bool ok, const char* error = "SYNTAX") {
     if (!ok) {
@@ -156,8 +158,8 @@ struct Tokens {
                         ++n;
                     }
                 }
-            } else if (c == '"') {
-                auto end = source.find('"', n);
+            } else if (c == QUOT) {
+                auto end = source.find(QUOT, n);
                 n        = end == View::npos ? source.size() : end + 1;
             } else if ((c == '<' || c == '>') && n < source.size() && (source[n] == '=' || (c == '<' && source[n] == '>'))) {
                 ++n;
@@ -214,7 +216,6 @@ struct Ref {
     Vec<int> indices;
 };
 using Program             = Map<int, Str>;
-constexpr const char QUOT = 0x21; // quote character
 
 // Split one instruction, preserving colons inside strings and REM comments.
 View instruction(View line, size_t& offset) {
@@ -487,7 +488,7 @@ struct Interpreter {
         }
         Str n = t.name();
         if (n == "STATUS") {
-            return pOs->STATUS;
+            return double(pOs->STATUS);
         }
         if (n == "TIME") {
             return double(ticks());
