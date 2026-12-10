@@ -96,12 +96,15 @@ def run(url, admin, password, wait_for_timer):
     assert control(search, stamp)
     assert other.post(op='status')['sync']
     sync = other.post(op='sync')
+    assert sync['next_event_at'] == 0
     assert any(str(row['id']) == str(mid) for row in sync['unread'])
     assert other.post(op='status', revision=sync['revision']) is None
     other.post(op='read', room_id=chat_id, message_id=mid)
     assert other.post(op='status') is None
     assert not other.post(op='sync')['unread']
     timer = client.post(op='app.start', room_id=rooms['Timer'], duration='00:01', label=stamp)
+    deadline = client.post(op='sync')['next_event_at']
+    assert isinstance(deadline, int) and deadline > 0
     timer_message = activate(client, timer, stamp)
     activate(client, timer_message, 'Cancel timer')
     contact = client.post(op='app.add', room_id=rooms['Contacts'], fn='Contact '+stamp, email='test@example.invalid')

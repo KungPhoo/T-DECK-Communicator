@@ -2,6 +2,7 @@
 network=Netzwerk
 device=Gerät
 language=Sprache
+timezone=Zeitzone (POSIX)
 password=Passwort
 username=Benutzername
 backlight_seconds=Beleuchtungsdauer

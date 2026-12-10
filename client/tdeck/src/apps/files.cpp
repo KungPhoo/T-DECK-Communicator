@@ -4,6 +4,7 @@
 namespace client {
 
 static std::string folder = "/", filename;
+static std::string lastOpened;
 static std::vector<std::string> files;
 static size_t selected = 0;
 
@@ -84,6 +85,7 @@ static void openFile(bool edit) {
         return;
     }
     if (!edit && extension(name) == ".bas") {
+        lastOpened = path;
         openBasic(path);
         return;
     }
@@ -98,6 +100,7 @@ static void openFile(bool edit) {
         if (disk::read(path + ".tra", contents, 16384)) {
             documentTranslations = disk::parse(contents);
         }
+        lastOpened = path;
         settingsPath = path;
         settingsPage();
         return;
@@ -122,6 +125,7 @@ static void openFile(bool edit) {
         }
         next.multi = true;
         editor     = std::move(next);
+        lastOpened = path;
         filename   = path;
         editId     = -2;
         editTitle  = name;
@@ -134,12 +138,24 @@ static void openFile(bool edit) {
         return;
     }
     openReader(path);
+    if (view == View::Reader) {
+        lastOpened = path;
+    }
 }
 
 void openDocuments() {
-    folder   = "/documents";
+    folder = "/documents";
+    if (!lastOpened.empty()) {
+        auto split = lastOpened.rfind('/');
+        auto parent = split == 0 ? "/" : lastOpened.substr(0, split);
+        File dir = SD.open(parent.c_str());
+        if (dir && dir.isDirectory()) {
+            folder = parent;
+        }
+    }
     selected = 0;
     filesPage();
+    selectFile(lastOpened);
 }
 
 void selectFile(const std::string& path) {
@@ -148,6 +164,7 @@ void selectFile(const std::string& path) {
     });
     if (entry != files.end()) {
         selected = entry - files.begin();
+        lastOpened = path;
     }
 }
 
