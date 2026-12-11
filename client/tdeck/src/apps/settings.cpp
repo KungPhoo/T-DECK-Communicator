@@ -43,6 +43,10 @@ void settingsPage() {
                                           : 'i';
         field(op, label(r.key), r.group + "/" + r.key, r.value);
     }
+    if (settingsPath == "/device.ini") {
+        act("contacts", "Download contacts");
+        br();
+    }
     act("save", "Save settings");
     page.layout();
 }

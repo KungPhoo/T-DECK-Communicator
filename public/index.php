@@ -69,6 +69,18 @@ try{
         return;
     }
     demand(scalar("SELECT enabled FROM users WHERE id=? AND type='user'",[$userId]),'Account unavailable.',403);
+    if($op==='phone_contacts'){
+        $contacts=contact_names($userId);
+        $offset=number('offset');
+        $version=hash('sha256',json_encode($contacts,JSON_THROW_ON_ERROR));
+        demand($offset<=count($contacts) && (!$offset || field('version',64)===$version),'Contacts changed. Download again.',409);
+        $rows=[];
+        foreach(array_slice($contacts,$offset,48,true) as $phone=>$name){
+            $rows[]=[(string)$phone,$name];
+        }
+        json_reply(['contacts'=>$rows,'version'=>$version,'total'=>count($contacts)]);
+        return;
+    }
     if(is_file("$privateDir/dirty"))rebuild_cache();
     // Room navigation only invokes read-only rendering hooks.
     $refreshCache=$op!=='open';

@@ -1,6 +1,8 @@
 #include "apps.hpp"
 #include "app_runtime.hpp"
 #include "../board.hpp"
+#include <esp_system.h>
+#include <ctime>
 
 namespace client {
 
@@ -23,6 +25,18 @@ void finishSmsSubmission() {
     submittedBody.clear();
 }
 
+void layoutPhone() {
+    auto& number = page.values["number"];
+    if (number.empty()) {
+        page.layout();
+        return;
+    }
+    auto label = phoneLabel(number);
+    number.swap(label);
+    page.layout();
+    number.swap(label);
+}
+
 void smsPage(std::string number) {
     pendingSubmission = 0;
     beginView(View::Sms);
@@ -31,7 +45,7 @@ void smsPage(std::string number) {
     field('I', "Message", "body", "");
     act("sendSms", "Send SMS");
     act("dial", "Call");
-    page.layout();
+    layoutPhone();
 }
 
 static std::string plain(std::string s) {
@@ -42,6 +56,51 @@ static std::string plain(std::string s) {
     }
     return s;
 }
+void saveMissedCall(const std::string& number) {
+    uint8_t bytes[16];
+    esp_fill_random(bytes, sizeof(bytes));
+    const char* hex = "0123456789abcdef";
+    std::string id;
+    for (auto byte : bytes) {
+        id += hex[byte >> 4];
+        id += hex[byte & 15];
+    }
+    const auto now = time(nullptr);
+    std::string record = "[message]\nid=" + id + "\nprotocol=missed_call\nsender=" + plain(number)
+                       + "\ntimestamp=" + std::to_string(now) + "\n\n[body]\nMissed call";
+    if (!sdOK || !disk::save("/incomming/" + id + ".ini", record)) {
+        say("Missed call save failed");
+        return;
+    }
+    flashMessage(true);
+    say("Missed call " + phoneLabel(number));
+}
+
+static void showMissedCall(const std::string& path, const std::string& phone, const std::string& header) {
+    std::string text = "Missed call\n" + phoneLabel(phone);
+    auto pos = header.find("\ntimestamp=");
+    if (pos != header.npos) {
+        time_t stamp = strtoll(header.c_str() + pos + 11, nullptr, 10);
+        struct tm local {};
+        char date[24];
+        if (stamp > 1672531200 && localtime_r(&stamp, &local) && strftime(date, sizeof(date), "%Y-%m-%d %H:%M", &local)) {
+            text += std::string("\n") + date;
+        }
+    }
+    auto dismiss = [path]() {
+        if (!SD.remove(path.c_str())) {
+            say("Delete failed");
+            return false;
+        }
+        return true;
+    };
+    dialog(text, [dismiss, phone]() {
+        if (dismiss()) {
+            smsPage(phone);
+        }
+    }, dismiss);
+}
+
 static std::string
 firstFile(const char* dir,
           const std::function<bool(const std::string&)>& eligible = { }) {
@@ -76,10 +135,14 @@ void queues() {
             sender += 8;
             phone = data.substr(sender, data.find('\n', sender) - sender);
         }
+        if (data.find("\nprotocol=missed_call\n") < at) {
+            showMissedCall(p, phone, data.substr(0, at));
+            return;
+        }
         std::string dest  = get("endpoint") + "\naccount=" + get("username") + "\nroom=@sms";
         std::string clean = data.substr(0, at) + "\nendpoint=" + dest + "\n[body]\n" + plain(data.substr(at + 8));
         dialog(
-            std::string("Save to your SMS room?\n") + data.substr(at + 8),
+            std::string("Save to your SMS room?\n") + phoneLabel(phone) + "\n" + data.substr(at + 8),
             [p, n, clean, phone]() {
                 if (disk::save("/outgoing/" + n, clean) && SD.remove(p.c_str())) {
                     smsPage(phone);
@@ -146,7 +209,7 @@ void queues() {
 
 void phoneAction(const std::string& target, const std::string& title) {
     std::string number = page.values["number"], body = page.values["body"];
-    dialog(title + " " + number + "?", [number, body, target]() {
+    dialog(title + " " + phoneLabel(number) + "?", [number, body, target]() {
         if (target == "dial") {
             stopMusic();
             say(hw.modem.dial(number) ? "Dialing" : "Call unavailable");

@@ -22,6 +22,7 @@ enum class Job { Login,
                  Page,
                  Poll,
                  Sync,
+                 Contacts,
                  Forward };
 enum class Mode : uint8_t { Normal,
                             Bedtime,
