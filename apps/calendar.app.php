@@ -1,20 +1,14 @@
 <?php
 namespace apps\calendar;
 function renderRoomHeader($ctx){
-    // $now=new \DateTimeImmutable('now',\zone());
-    // $date = \field('month', 10, false) ?: $now->format('Y-m-d');
-    // $month=\field('month',7,false)?:$now->format('Y-m');
-    // \demand(preg_match('/^[1-9]\d{3}-(0[1-9]|1[0-2])$/D',$month),'Enter month as YYYY-MM.');
-    $now = new \DateTimeImmutable('now', \zone());
-    $date = \field('month', 10, false) ?: $now->format('Y-m-d');
-
-    $selected = \DateTimeImmutable::createFromFormat('!Y-m-d', $date, \zone());
-    \demand($selected && $selected->format('Y-m-d') === $date, 'Invalid date.');
-
-    $month = $selected->format('Y-m');
-    $first = $selected->modify('first day of this month');
-
-
+    $now=new \DateTimeImmutable('now',\zone());
+    $selected=\field('month',10,false)?:$now->format('Y-m-d');
+    if(preg_match('/^[1-9]\d{3}-\d{2}$/D',$selected)){
+        $selected.='-01';
+    }
+    $date=\DateTimeImmutable::createFromFormat('!Y-m-d',$selected,\zone());
+    \demand($date && $date->format('Y-m-d')===$selected,'Enter a valid calendar date.');
+    $month=$date->format('Y-m');
     $first=new \DateTimeImmutable($month.'-01',\zone());
     $utc=new \DateTimeZone('UTC');
     $end=$first->modify('+1 month');
@@ -44,15 +38,11 @@ function renderRoomHeader($ctx){
     }
     \table(array_merge($rows,array_chunk($cells,7)));
 
-    // \line_input('month','Month to show (YYYY-MM)',$month);
-    \date_input('month', 'Month to show', $date);
+    \date_input('month','Date to show',$selected);
     \action('app.month','Show');
 
     \group("New Appointment");
-    // \date_input('date','Reminder date',$now->format('Y-m-d'));\time_input('time','Local time');
-    \date_input('date','Reminder date',$date);\time_input('time','Local time');
-    \line_input('title','Title');
-    \text_input('body','Appointment details');
+    eventFields($selected,'');
     \action('app.add','Create event');
 
     \group("Events");
@@ -62,9 +52,55 @@ function handleEvent($ctx,$e){
     if($e['type']==='scheduled'){\reminder($ctx,$e);return;}
     if($e['type']!=='action' || $e['trigger']==='app.month')return;
     \demand($e['trigger']==='app.add' && !$e['message_id'],'Unknown calendar action.');
+    $utc=eventTime();
+    \post_message($ctx,$ctx['user_id'],\field('title',200),\field('body',32000,false),['due_utc'=>$utc],$utc);
+}
+
+function eventFields($date,$time,$m=[]){
+    if($date!==null){
+        \date_input('date','Reminder date',$date);
+        \time_input('time','Local time',$time);
+    }
+    \line_input('title','Title',$m['title']??'');
+    \text_input('body','Appointment details',$m['text']??'');
+}
+
+function eventTime(?string $original=null): string {
     $s=\field('date',10).' '.\field('time',5);
+    // Keep the exact instant for unchanged times, including the repeated hour at DST end.
+    if($original!==null && $s===\local_time($original)){
+        return $original;
+    }
     $when=\DateTimeImmutable::createFromFormat('!Y-m-d H:i',$s,\zone());
     \demand($when && $when->format('Y-m-d H:i')===$s && $when->getTimestamp()>time(),'Enter a valid future local time.');
-    $utc=gmdate('Y-m-d H:i:s',$when->getTimestamp());
-    \post_message($ctx,$ctx['user_id'],\field('title',200),\field('body',32000,false),['due_utc'=>$utc],$utc);
+    return gmdate('Y-m-d H:i:s',$when->getTimestamp());
+}
+
+function editLabel($ctx,$m): ?string {
+    return $m['event_at']!==null?'Edit event':null;
+}
+
+function renderEditForm($ctx,$m){
+    \group(editLabel($ctx,$m));
+    \hidden_input('event_version',$m['last_changed_at']);
+    if($m['event_done_at']!==null){
+        \p(\tr('Reminder sent').' · '.\local_time($m['event_at']));
+        eventFields(null,null,$m);
+    }else{
+        eventFields(\local_time($m['event_at'],'Y-m-d'),\local_time($m['event_at'],'H:i'),$m);
+    }
+}
+
+function editMessage($ctx,$m){
+    \demand(\field('event_version',26)===$m['last_changed_at'],'Event changed. Reopen it before editing.',409);
+    $utc=$m['event_at'];
+    if($m['event_done_at']===null){
+        $utc=eventTime($utc);
+    }else{
+        \demand(!isset($_POST['date']) && !isset($_POST['time']),'Reminder already sent. Reopen the event.',409);
+    }
+    $data=json_decode($m['app_data'],true,512,JSON_THROW_ON_ERROR);
+    $data['due_utc']=$utc;
+    \query('UPDATE messages SET title=?,text=?,event_at=?,app_data=?,last_changed_at=UTC_TIMESTAMP(6) WHERE id=?',
+        [\field('title',200),\field('body',32000,false),$utc,json_encode($data,JSON_THROW_ON_ERROR),$m['id']]);
 }
