@@ -37,7 +37,7 @@ static bool pickingDateTime = false;
 static std::tm currentTime() {
     time_t stamp = time(nullptr);
     std::tm now { };
-    gmtime_r(&stamp, &now);
+    localtime_r(&stamp, &now);
     return now;
 }
 Keyboard keyboard;
@@ -47,6 +47,10 @@ Job job;
 std::unique_ptr<Request> request;
 std::string token, userId, revision, ca, notice, outFile;
 Text lockedText;
+LockArt loadedArt = LockArt::Normal;
+bool lockedSms = false;
+int64_t nextEventAt = -1;
+constexpr char defaultTimezone[] = "CET-1CEST,M3.5.0,M10.5.0/3";
 bool dirty = true, kbdLocked = false, editing = false, showPasswords = false,
      emojiPicker = false, sdOK = false, configured = false;
 
@@ -73,7 +77,11 @@ AudioUse audioUse   = AudioUse::Playlist;
 bool resumePlaylist = false;
 bool flashing = false, restartModem = false;
 std::vector<uint64_t> unreadIds;
-void flashMessage() {
+void flashMessage(bool sms) {
+    if (sms && kbdLocked && !lockedSms) {
+        lockedSms = true;
+        dirty = true;
+    }
     flashAt             = millis();
     flashing            = true;
     notificationPending = !quiet() && !enabled("mute");
@@ -105,6 +113,7 @@ void clearSession() {
     unreadIds.clear();
     dirty |= unread != 0;
     unread = 0;
+    nextEventAt = -1;
     negotiatedSmsRoom.clear();
     userId.clear();
     revision.clear();
@@ -225,7 +234,14 @@ void configureBluetooth(bool on) {
 }
 
 void setIdleClock(bool idle);
+static std::string deviceTimezone() {
+    auto zone = get("timezone");
+    return zone.empty() ? defaultTimezone : zone;
+}
+
 void applySettings() {
+    setenv("TZ", deviceTimezone().c_str(), 1);
+    tzset();
     always80MHz = enabled("always_80_mhz");
     setIdleClock(false);
     lightDuration    = settingNumber("backlight_seconds", 15, 0, 600) * 1000;
@@ -556,6 +572,8 @@ void complete() {
     }
     if (!rep.user.empty() && job != Job::Poll) {
         if (userId != rep.user) {
+            nextEventAt = -1;
+            revision.clear();
             userId = rep.user;
             prefs.putString("userId", userId.c_str());
         }
@@ -631,6 +649,7 @@ void complete() {
             say("Invalid sync reply");
             return;
         }
+        nextEventAt = json["next_event_at"].is<int64_t>() ? json["next_event_at"].as<int64_t>() : -1;
         revision = json["revision"].as<std::string>();
         dirty |= (unread == 0) != (json["unread"].size() == 0);
         unread = json["unread"].size();
@@ -779,17 +798,8 @@ void key(uint32_t c) {
         if (kbdLocked) {
             lightsActivated = flashing = false;
             updateLights(millis());
-            File file;
-            if (sdOK && SD.exists("/lock.txt")) {
-                file = SD.open("/lock.txt");
-            }
-            if (file && !file.isDirectory()) {
-                lockedText = readLockScreen([&]() { return file.read(); });
-            }
-            if (lockedText.empty()) {
-                lockedText = U" Keyboard locked";
-            }
         } else {
+            lockedSms = false;
             Text().swap(lockedText);
             hw.modem.wake();
             if (radiosPaused) {
@@ -1091,7 +1101,7 @@ void drawStatusBar(){
     char clockText[8] { };
     time_t now = time(nullptr);
     struct tm t { };
-    gmtime_r(&now, &t);
+    localtime_r(&now, &t);
     strftime(clockText, sizeof(clockText), "%H:%M  ", &t);
 
     static Text statusText;
@@ -1139,6 +1149,34 @@ void drawEditorRows(int first, int count) {
     }
 }
 
+static Text loadLockArt(const char* path) {
+    if (sdOK && SD.exists(path)) {
+        File file = SD.open(path);
+        if (file && !file.isDirectory()) {
+            return readLockScreen([&]() { return file.read(); });
+        }
+    }
+    return {};
+}
+
+static void refreshLockArt() {
+    auto art = lockArt(battery, unread || lockedSms);
+    if (!lockedText.empty() && art == loadedArt) {
+        return;
+    }
+    loadedArt = art;
+    lockedText.clear();
+    if (art != LockArt::Normal) {
+        lockedText = loadLockArt(art == LockArt::Battery ? "/lock-battery.txt" : "/lock-bell.txt");
+    }
+    if (lockedText.empty()) {
+        lockedText = loadLockArt("/lock.txt");
+    }
+    if (lockedText.empty()) {
+        lockedText = U" Keyboard locked";
+    }
+}
+
 void draw() {
     dirty = false;
     hw.display.beginFrame();
@@ -1146,11 +1184,12 @@ void draw() {
         if (callVisible()) {
             drawDialog((incomingCall ? "Incoming call\n" : "Call connected\n") + caller, "Unlock for call controls");
         } else {
+            refreshLockArt();
             for (size_t i = 1; i < lockedText.size(); ++i) {
                 hw.cell(i % width, i / width, lockedText[i]);
             }
         }
-        hw.cell(0, 0, lockUnreadGlyph(unread));
+        hw.cell(0, 0, lockUnreadGlyph(unread || lockedSms));
         line(footer, "⎇↲ : ", true);
         hw.display.endFrame();
         return;
@@ -1269,6 +1308,7 @@ void setup() {
             }
         }
         const disk::Ini defaults = {
+            { "device", "timezone", defaultTimezone },
             { "network",     "poll_seconds__int_0_86400", "15" },
             {  "device",   "keyboard_seconds__int_0_600", "10" },
             {  "device", "frontlight_percent__int_0_100", "31" },
@@ -1298,7 +1338,7 @@ void setup() {
         }
     }
     applySettings();
-    configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
+    configTzTime(deviceTimezone().c_str(), "pool.ntp.org", "time.cloudflare.com");
     device();
     if (!configured) {
         say("Copy sd/ and ca.pem to card");
@@ -1531,10 +1571,11 @@ void loop() {
     if (!request && pollDue(now) && pollTransportReady(now) && time(nullptr) > 1672531200) {
         homePollPending = false;
         lastPoll        = now;
-        startRequest(Job::Poll, {
-                                    {  "user_id",   userId },
-                                    { "revision", revision }
-        });
+        if (revision.empty()) {
+            startRequest(Job::Sync, { { "op", "sync" } });
+        } else {
+            startRequest(Job::Poll, { { "user_id", userId }, { "revision", revision } });
+        }
     }
     serviceBasic(now);
     if (dirty) {

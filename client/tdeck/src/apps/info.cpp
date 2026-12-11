@@ -2,6 +2,7 @@
 #include "app_runtime.hpp"
 #include "../board.hpp"
 #include <WiFi.h>
+#include <ctime>
 
 namespace client {
 
@@ -30,6 +31,31 @@ static const char* modemStatus(ModemState state) {
     return "unknown";
 }
 
+static std::string nextEventText() {
+    if (nextEventAt < 0) {
+        return "unknown";
+    }
+    if (nextEventAt == 0) {
+        return "none";
+    }
+    const auto now = time(nullptr);
+    if (now < 1672531200) {
+        return "waiting for clock";
+    }
+    auto seconds = nextEventAt - now;
+    if (seconds <= 0) {
+        return "due";
+    }
+    if (seconds < 60) {
+        return "<1 min";
+    }
+    auto minutes = seconds / 60;
+    if (minutes < 60) {
+        return std::to_string(minutes) + " min";
+    }
+    return std::to_string(minutes / 60) + "h " + std::to_string(minutes % 60) + "m";
+}
+
 void refreshInfo() {
     auto sdTotal = sdOK ? SD.totalBytes() : 0;
     auto sdUsed  = sdTotal ? SD.usedBytes() : 0;
@@ -40,6 +66,7 @@ void refreshInfo() {
         "RAM free: " + percent(freePercent(ESP.getFreeHeap(), ESP.getHeapSize())),
         "PSRAM free: " + percent(freePercent(ESP.getFreePsram(), ESP.getPsramSize())),
         "SD free: " + percent(freePercent(sdTotal - sdUsed, sdTotal)),
+        "Next event: " + nextEventText(),
         "Unread count: " + std::to_string(unread),
         std::string("Mode: ") + (quiet() ? "Do not disturb" : radiosAllowed() ? "Normal"
                                                                               : "Bedtime"),
@@ -50,9 +77,8 @@ void refreshInfo() {
         "Wi-Fi: " + (wifi >= 0 ? percent(wifi) : std::string(WiFi.getMode() == WIFI_OFF ? "off" : "disconnected")),
         "Cell signal: " + percent(hw.modem.signalPercent()),
         std::string("Modem: ") + modemStatus(hw.modem.state()),
-        std::string("Bluetooth: ") + (btOn ? "on" : "off"),
+        std::string("Bluetooth: ") + (btOn ? "on" : "off") + "  Motion: " + (enabled("gyroscope") ? "on" : "off"),
         std::string("GPS: ") + (radiosAllowed() && enabled("gps") ? "on" : "off") + "   LoRa: " + (radiosAllowed() && enabled("lora") ? "on" : "off"),
-        std::string("Motion sensor: ") + (enabled("gyroscope") ? "on" : "off"),
     };
     if (rows != infoRows) {
         infoRows = std::move(rows);

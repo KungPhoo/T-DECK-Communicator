@@ -40,6 +40,7 @@ extern bool dirty, editing, showPasswords, sdOK, autoOpen, kbdLocked;
 extern bool incomingCall, activeCall, callMinimized, charging, btOn;
 extern bool resumePlaylist, notificationPending;
 extern int battery, unread, editId;
+extern int64_t nextEventAt;
 extern uint32_t pollInterval;
 extern std::vector<std::string> playlist;
 extern size_t track;
@@ -66,7 +67,7 @@ const std::string& scrollFooterText();
 void draw();
 void drawEditorRows(int first, int count);
 int wifiPercent();
-void flashMessage();
+void flashMessage(bool sms = false);
 void play();
 void stopMusic();
 } // namespace client
