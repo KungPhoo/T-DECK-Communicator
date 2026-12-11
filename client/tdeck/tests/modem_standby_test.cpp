@@ -156,15 +156,18 @@ int main() {
 
     sleep();
     modem.wakeForRing();
-    port.input += "RING\r\n";
+    port.input += "RING\r\n+CLIP: \"+4912345\",145\r\n";
     CallEvent event;
     bool incoming = false;
     until([&] {
         incoming = incoming || (modem.pollCallEvent(event) && event.type == CallEventType::Incoming);
         return incoming;
     });
+    assert(event.phone == "+4912345");
     port.input += "NO CARRIER\r\n";
     until([&] { return modem.canLendSerial(); });
+    assert(modem.pollCallEvent(event) && event.type == CallEventType::Missed && event.phone == "+4912345");
+    assert(!modem.pollCallEvent(event));
     sleep();
     modem.shutdown();
     until([&] { return port.shutdownSent; });

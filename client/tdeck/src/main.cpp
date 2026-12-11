@@ -91,6 +91,7 @@ int editId = -1, unread = 0, battery = -1;
 uint32_t lastInput = 0, lastPoll = 0, lastStats = 0, lastQueue = 0;
 std::string editTitle, modal, caller, settingsPath             = "/device.ini";
 disk::Ini documentSettings, documentTranslations;
+static bool declinedCall = false;
 bool incomingCall = false, activeCall = false, callMinimized = false;
 bool callVisible() { return (incomingCall || activeCall) && !callMinimized; }
 std::function<void()> yes, no;
@@ -240,6 +241,7 @@ static std::string deviceTimezone() {
 }
 
 void applySettings() {
+    loadContacts();
     setenv("TZ", deviceTimezone().c_str(), 1);
     tzset();
     always80MHz = enabled("always_80_mhz");
@@ -366,7 +368,11 @@ void commitEdit() {
     auto& r = page.records[editId];
     notice.clear();
     page.values[r.args[1]] = v;
-    page.layout();
+    if (view == View::Sms) {
+        layoutPhone();
+    } else {
+        page.layout();
+    }
     editing = false;
     keyboard.untoggleAllKeys();
     editor = Editor { };
@@ -559,6 +565,7 @@ void complete() {
         } else {
             const char* operation = job == Job::Login ? "Login" : job == Job::Page ? "Page"
                                                             : job == Job::Poll     ? "Poll"
+                                                            : job == Job::Contacts ? "Contacts"
                                                             : job == Job::Forward  ? "SMS upload"
                                                                                    : "Sync";
             std::string summary   = std::string(operation) + " HTTP " + std::to_string(rep.code);
@@ -618,6 +625,10 @@ void complete() {
         next.layout();
         beginView(View::Web);
         page = std::move(next);
+        return;
+    }
+    if (job == Job::Contacts) {
+        receiveContacts(rep.body);
         return;
     }
     if (job == Job::Forward) {
@@ -681,6 +692,10 @@ void complete() {
     if (r->detached) {
         return;
     }
+    if (r->fields.count("download_contacts")) {
+        downloadContacts();
+        return;
+    }
     startRequest(Job::Page, {
                                 { "op", "open" }
     });
@@ -736,7 +751,9 @@ void activate(int id) {
     case View::Device: openDeviceApp(target); break;
     case View::Modes:  modeAction(target); break;
     case View::Settings:
-        if (target == "save") {
+        if (target == "contacts") {
+            downloadContacts();
+        } else if (target == "save") {
             dialog("Save settings?", saveSettings);
         }
         break;
@@ -844,7 +861,7 @@ void key(uint32_t c) {
         }
         if (c == 'n' || c == 'N' || c == 27) {
             stopRing();
-            hw.modem.hangup();
+            declinedCall = hw.modem.hangup() && incomingCall;
         }
         return;
     }
@@ -1203,6 +1220,8 @@ void draw() {
                                                  : modal,
                    callVisible() && incomingCall ? "↲ Answer   N Decline"
                    : callVisible() && activeCall ? "               N End call"
+                   : modal.rfind("Missed call\n", 0) == 0
+                       ? "↲ Phone    N Dismiss"
                    : modal.rfind("Save to your SMS room?", 0) == 0
                        ? "↲ Save     N Delete"
                        : "↲ Confirm  N Decline");
@@ -1463,10 +1482,11 @@ void loop() {
         if (event.type == CallEventType::Incoming || (!incomingCall && !activeCall) || (event.type != CallEventType::Incoming && event.type != CallEventType::Connected)) {
             callMinimized = false;
         }
-        caller       = event.phone;
+        caller       = phoneLabel(event.phone);
         incomingCall = event.type == CallEventType::Incoming;
         activeCall   = event.type == CallEventType::Connected;
         if (incomingCall) {
+            declinedCall = false;
             if (audioUse != AudioUse::Ringtone || !music.decoder) {
                 if (!startAlert(AudioUse::Ringtone)) {
                     stopMusic();
@@ -1479,7 +1499,12 @@ void loop() {
             hw.transport.restoreCallAudio();
         } else {
             stopRing();
-            say(event.reason);
+            if (event.type == CallEventType::Missed && !declinedCall) {
+                saveMissedCall(event.phone);
+            } else {
+                say(event.reason);
+            }
+            declinedCall = false;
         }
         dirty = true;
     }
