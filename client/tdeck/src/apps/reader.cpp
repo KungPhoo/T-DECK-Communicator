@@ -35,7 +35,7 @@ void drawReader() {
 }
 
 std::string readerFooter() {
-    return reader.next || !reader.history.empty() ? "Del Files | SPC ⏷ ⍙SPC ⏶ | Q 🏠" : "Del Files | Q 🏠";
+    return reader.next || !reader.history.empty() ? "Del Files | SPC ⏷ 🗚SPC ⏶ | Q 🏠" : "Del Files | Q 🏠";
 }
 
 } // namespace client

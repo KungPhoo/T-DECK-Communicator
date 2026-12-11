@@ -80,26 +80,33 @@ The bottom area shows 3 symbols: heart, message, send. These are used to
 
 
 ### Screen Design
+Various symbols used in the native client:
+- ⛾   Placeholder for a negative navigation character (here: Q for home)
+- 🏠   Home symbol
+- ♪   Ringtone/Sounds
+- 📶   WIFI
+- 🔋   Battery. Charging indicator character is 
+- 🔌   Battery charging
+- 📱   Cellular reception
+- 🔒🔓  Input is locked (or not)
+- 🗚   Shift key is toggled
+- ⎇   Alt key is toggled
+- ⎈   Sym key is toggled
+- 🎙   Alt key is toggled
+- ↲   Enter key
+- ⇦   Back key
+- SPC Space bar
+- ▁▂▃▄▅▆▇█  percentage characters (one character per indicator)
+
+💡 📅 📞 📫 🔋 🔧 🔙 🗘 🗚 🗩 🗲 🔔
+
+
 
 #### Status Bar
 
-Various status symbols:
-- ⛾  placeholder for a negative navigation character (here: Q for home)
-- 🏠  Home symbol
-- ♪  Ringtone/Sounds
-- 📶  WIFI
-- 🔋  Battery. Charging indicator character is 
-- 🔌  Battery charging
-- 📱  Cellular reception
-- 🔒🔓 Input is locked (or not)
-- ⍙  Shift key is toggled
-- ⎇  Alt key is toggled
-- ⎈  Sym key is toggled
-- ▁▂▃▄▅▆▇█  percentage characters (one character per indicator)
-
 Example:
 ```
-⛾🏠     📱☑▅ ♪☒▇ 📶☑▃ 🔋🔌▆     ⍙⎇⎈
+⛾🏠     📱☑▅ ♪☒▇ 📶☑▃ 🔋🔌▆     🗚⎇⎈
 ▀▀▀▀▀▀▀▀▀▀▀▀12:05▀▀▀▀▀▀▀▀▀▀▀▀▀
 ```
 

@@ -39,14 +39,14 @@ You can also export the root at the top of your browser's verified certification
 | Gesture | Result |
 | --- | --- |
 | Highlighted letter or digit | Activate the visible field or action |
-| SPC / ⍙ + SPC | Next / previous page, wrapping at either end |
+| SPC / 🗚 + SPC | Next / previous page, wrapping at either end |
 | ↲ / N in a dialog | Confirm / decline. For a received SMS, the displayed choices are Save / Delete. |
 | Q | Home for the current context |
 | ⎈ ⇦ | Cancel the editor or dialog, leave a web page for the device menu, or move up a directory |
 | ⎇ ↲ | Toggle keyboard and touch lock |
 | ⎈ W/A/S/D | Move the editor cursor |
 | ⎈ ↲ / right touch key | Commit an edit |
-| ⍙ ⇦ / ⍙ ↲ | Insert a space / a line above |
+| 🗚 ⇦ / 🗚 ↲ | Insert a space / a line above |
 | ⎇ ⎈ | Pick a special character while editing |
 | Left / middle / right capacitive key | Favorite the web page / Home / SMS |
 | Screen edges | Page backward or forward |

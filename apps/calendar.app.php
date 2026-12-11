@@ -1,9 +1,20 @@
 <?php
 namespace apps\calendar;
 function renderRoomHeader($ctx){
-    $now=new \DateTimeImmutable('now',\zone());
-    $month=\field('month',7,false)?:$now->format('Y-m');
-    \demand(preg_match('/^[1-9]\d{3}-(0[1-9]|1[0-2])$/D',$month),'Enter month as YYYY-MM.');
+    // $now=new \DateTimeImmutable('now',\zone());
+    // $date = \field('month', 10, false) ?: $now->format('Y-m-d');
+    // $month=\field('month',7,false)?:$now->format('Y-m');
+    // \demand(preg_match('/^[1-9]\d{3}-(0[1-9]|1[0-2])$/D',$month),'Enter month as YYYY-MM.');
+    $now = new \DateTimeImmutable('now', \zone());
+    $date = \field('month', 10, false) ?: $now->format('Y-m-d');
+
+    $selected = \DateTimeImmutable::createFromFormat('!Y-m-d', $date, \zone());
+    \demand($selected && $selected->format('Y-m-d') === $date, 'Invalid date.');
+
+    $month = $selected->format('Y-m');
+    $first = $selected->modify('first day of this month');
+
+
     $first=new \DateTimeImmutable($month.'-01',\zone());
     $utc=new \DateTimeZone('UTC');
     $end=$first->modify('+1 month');
@@ -15,9 +26,10 @@ function renderRoomHeader($ctx){
     $rows=[['Mo','Tu','We','Th','Fr','Sa','Su']];
     $cells=array_fill(0,(int)$first->format('N')-1,'    ');
     for($d=1;$d<=(int)$first->format('t');$d++){
-        $day=sprintf('%2d',$d);
-
+        $day='';
         if($now->format('Y-m')===$month && $d==(int)$now->format('j')){
+            $day=sprintf('%2d',$d);
+        }else{
             $circledDays = [1=>
             '①', '②', '③', '④', '⑤', '⑥', '⑦', 
             '⑧', '⑨', '⑩', '⑪', '⑫', '⑬', '⑭', 
@@ -27,16 +39,18 @@ function renderRoomHeader($ctx){
             $day = $circledDays[$d] ?? '*';
             // $day=':'.trim($day).':';
         }
-        $cell=isset($days[$d])?$day.'!':$day;
+        $cell=isset($days[$d])?$day.'🔔':$day;
         $cells[]=$cell;
     }
     \table(array_merge($rows,array_chunk($cells,7)));
 
-    \line_input('month','Month to show (YYYY-MM)',$month);
+    // \line_input('month','Month to show (YYYY-MM)',$month);
+    \date_input('month', 'Month to show', $date);
     \action('app.month','Show');
 
     \group("New Appointment");
-    \date_input('date','Reminder date',$now->format('Y-m-d'));\time_input('time','Local time');
+    // \date_input('date','Reminder date',$now->format('Y-m-d'));\time_input('time','Local time');
+    \date_input('date','Reminder date',$date);\time_input('time','Local time');
     \line_input('title','Title');
     \text_input('body','Appointment details');
     \action('app.add','Create event');

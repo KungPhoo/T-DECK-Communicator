@@ -121,7 +121,7 @@ try{
     ini_set("display_errors", 1);
 
     if(!$known)error_log('Communicator: '.get_class($e).' at '.basename($e->getFile()).':'.$e->getLine());
-    $nodes=[];group('Request failed');p($known?$e->getMessage():tr('Server error. Check the server log and database configuration.'));
+    $nodes=[];group('Request failed');p($known?$e->getMessage():tr('Server error. Check the server log and database configuration: '.$e));
     if(isset($session,$token) && $session['mode']==='browser'){hidden_input('session',$token);hidden_input('csrf',$session['csrf']);action('open','Home');}
     elseif(!$native)login_form();
     if($native)render_native($nodes,30,40);else render_html($nodes);

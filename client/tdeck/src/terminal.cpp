@@ -557,8 +557,9 @@ uint32_t Keyboard::press(unsigned k) {
     } else if (shift && c >= 'a' && c <= 'z') {
         c -= 32;
     }
-    // = sym  // sym stays locked -Y cursor movement
-    shift = alt = mic = false;
+    // = sym // sym stays locked -Y cursor movement
+    // = alt // alt stays to fast type numbers or calculate something
+    shift = mic = false;
     return c;
 }
 void Keyboard::untoggleAllKeys(){

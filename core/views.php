@@ -57,9 +57,10 @@ function render_message(array $m,array $room): void {
     if($app!=='' && !isset(apps()[$app]))p(tr('The original app is unavailable.'));
     if($m['event_at'])p(tr('Scheduled').' · '.local_time($m['event_at']));
     foreach(hook($app,'getMessageActions',$ctx,$m)??[] as $name=>$label)action($name,$label);
+    \br();
     room_link('🔙'.$room['name'],$room['id']);
-    if($app==='' && $m['sender_id']==$ctx['user_id'])action('edit_form','Edit message');
-    if(can_delete($room,$m))action('delete_message_form','Delete message');
+    if($app==='' && $m['sender_id']==$ctx['user_id'])action('edit_form','Edit');
+    if(can_delete($room,$m))action('delete_message_form','Delete');
     query('DELETE FROM unread_messages WHERE user_id=? AND message_id=?',[$ctx['user_id'],$m['id']]);
 }
 function portal(string $op): void {
@@ -168,7 +169,6 @@ function portal(string $op): void {
     // web-statusbar
     global $native;
     if(!$native){
-        p(b($username.' · '.local_time(gmdate('Y-m-d H:i:s'))));
         room_link(tr('Home'),room_for($userId,'home'));
     }
     room_link(tr('🔙'),$m?$view:room_for($userId,'home'));

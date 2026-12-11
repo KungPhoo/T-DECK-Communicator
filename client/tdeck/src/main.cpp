@@ -1035,7 +1035,7 @@ void line(int y, const std::string& str, bool inv) {
 }
 
 const std::string& scrollFooterText() {
-    static std::string scrollMsg(u8" SPC ⏷ | ⍙SPC ⏶ ");
+    static std::string scrollMsg(u8" SPC ⏷ | 🗚SPC ⏶ ");
     static std::string lockedMsg(u8" ⎇↲ 🔓");
     return kbdLocked ? lockedMsg : scrollMsg;
 }
@@ -1134,7 +1134,7 @@ void drawStatusBar(){
         charging ? u8"🔌" : " ",
         clockText,
         // u8"🔓",
-        keyboard.shift ? u8"⍙" : " ",
+        keyboard.shift ? u8"🗚" : " ",
         keyboard.alt ? u8"⎇" : " ",
         keyboard.mic ? u8"🎙" : " ",
         keyboard.sym ? u8"⎈" : " ",

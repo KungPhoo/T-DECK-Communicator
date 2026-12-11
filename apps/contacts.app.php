@@ -4,8 +4,6 @@ namespace apps\contacts;
 function renderRoomHeader($ctx){
 
 }
-
-
 function renderRoomFooter($ctx){
     $phone='';
     if($source=\number('contact_sms')){
@@ -41,6 +39,8 @@ function handleEvent($ctx,$e){
 function renderMessage($ctx,$m){
     \p($m['text']);
     foreach(\contact_numbers($m) as $number){
-        \node('action',\href('sms:'.$number,\tr('Send SMS').' · '.$number));
+        // .' · '.$number
+        \node('action',\href('tel:'.$number,\tr(' 📞Call')));
+        \node('action',\href('sms:'.$number,\tr(' 🗩Send SMS')));
     }
 }
