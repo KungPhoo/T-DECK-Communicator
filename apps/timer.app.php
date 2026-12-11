@@ -1,8 +1,12 @@
 <?php
 namespace apps\timer;
 function renderRoomHeader($ctx){
-    \line_input('duration','Duration (HH:MM)','00:05');\line_input('label','Reminder (optional)');\action('app.start','Start timer');
-    \room_link(\tr('Events'),\room_for($ctx['user_id'],'events'));
+    \line_input('duration','Duration (HH:MM)','00:05');
+    \line_input('label','Reminder (optional)');
+    \action('app.start','Start timer');
+    \p(\hr());
+    \room_link(\tr('Events'), \room_for($ctx['user_id'],'events'));
+    \group('Timers');
 }
 function handleEvent($ctx,$e){
     if($e['type']==='scheduled'){\reminder($ctx,$e);return;}
