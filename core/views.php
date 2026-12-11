@@ -47,6 +47,12 @@ function can_delete(array $room,array $m): bool {
     global $userId;
     return (int)$m['sender_id']===$userId || $room['role']==='owner';
 }
+function message_edit_label(array $ctx,array $m): ?string {
+    if($m['sender_id']!=$ctx['user_id']){
+        return null;
+    }
+    return $ctx['app']===''?'Edit message':hook($ctx['app'],'editLabel',$ctx,$m);
+}
 function render_message(array $m,array $room): void {
     global $ctx;
     $app=$room['app'];
@@ -58,7 +64,9 @@ function render_message(array $m,array $room): void {
     if($m['event_at'])p(tr('Scheduled').' · '.local_time($m['event_at']));
     foreach(hook($app,'getMessageActions',$ctx,$m)??[] as $name=>$label)action($name,$label);
     room_link('🔙'.$room['name'],$room['id']);
-    if($app==='' && $m['sender_id']==$ctx['user_id'])action('edit_form','Edit message');
+    if($label=message_edit_label($ctx,$m)){
+        action('edit_form',$label);
+    }
     if(can_delete($room,$m))action('delete_message_form','Delete message');
     query('DELETE FROM unread_messages WHERE user_id=? AND message_id=?',[$ctx['user_id'],$m['id']]);
 }
@@ -99,9 +107,13 @@ function portal(string $op): void {
         query('DELETE FROM rooms WHERE id=?',[$view]);
         $view=room_for($userId,'home'); break;
     case 'edit': case 'edit_form':
-        demand($m && $origin['app']==='' && $m['sender_id']==$userId,'Message editing unavailable.',403);
+        demand($m && message_edit_label($ctx,$m),'Message editing unavailable.',403);
         if($op==='edit'){
-            query('UPDATE messages SET title=?,text=?,last_changed_at=UTC_TIMESTAMP(6) WHERE id=?',[field('title',200),field('body',32000,false),$mid]);
+            if($ctx['app']===''){
+                query('UPDATE messages SET title=?,text=?,last_changed_at=UTC_TIMESTAMP(6) WHERE id=?',[field('title',200),field('body',32000,false),$mid]);
+            }else{
+                hook($ctx['app'],'editMessage',$ctx,$m);
+            }
             query('UPDATE rooms SET changed_at=UTC_TIMESTAMP(6) WHERE id=?',[$origin['id']]);
             $m=message_access($mid);
         }
@@ -183,7 +195,17 @@ function portal(string $op): void {
     // =================================
     hr();
 
-    if($op==='edit_form'){group('Edit message');line_input('title','Title',$m['title']);text_input('body','Message',$m['text']);action('edit','Save changes');}
+    if($op==='edit_form'){
+        if($ctx['app']===''){
+            group('Edit message');
+            line_input('title','Title',$m['title']);
+            text_input('body','Message',$m['text']);
+        }else{
+            hook($ctx['app'],'renderEditForm',$ctx,$m);
+        }
+        action('edit','Save changes');
+        action('read','Cancel');
+    }
     elseif($op==='invite_form'){group('Invite a member');line_input('peer','Username');action('invite','Invite');}
     elseif($op==='delete_room_form' || $op==='delete_message_form'){group('Confirm deletion');action($mid?'delete_message':'delete_room','Confirm delete');}
     elseif($m)render_message($m,$origin);
