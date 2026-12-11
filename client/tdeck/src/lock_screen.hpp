@@ -1,6 +1,11 @@
 #pragma once
 #include "terminal.hpp"
 
+enum class LockArt { Normal, Bell, Battery };
+constexpr LockArt lockArt(int battery, bool bell) {
+    return battery >= 0 && battery < 30 ? LockArt::Battery : bell ? LockArt::Bell : LockArt::Normal;
+}
+
 constexpr char32_t lockUnreadGlyph(int unread) {
     return unread != 0 ? U'🔔' : U' ';
 }

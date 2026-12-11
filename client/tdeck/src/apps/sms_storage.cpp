@@ -57,7 +57,7 @@ namespace {
             if (!SD.rename((base + ".ready").c_str(), (base + ".ini").c_str())) {
                 return false;
             }
-            flashMessage();
+            flashMessage(true);
             return true;
         }
     };

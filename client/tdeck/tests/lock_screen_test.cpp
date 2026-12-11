@@ -8,6 +8,9 @@ static term::Text render(const std::string& bytes) {
 
 int main() {
     static_assert(lockUnreadGlyph(0) == U' ' && lockUnreadGlyph(1) == U'🔔' && lockUnreadGlyph(2) == U'🔔');
+    static_assert(lockArt(-1, false) == LockArt::Normal);
+    static_assert(lockArt(30, true) == LockArt::Bell);
+    static_assert(lockArt(29, false) == LockArt::Battery && lockArt(29, true) == LockArt::Battery);
     assert(render("").empty());
     assert(render("\xF0\x9F").empty());
     assert(render(u8"\uFEFFHé🔒") == U" Hé🔒");

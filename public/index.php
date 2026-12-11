@@ -77,7 +77,8 @@ try{
     if($op==='sync'){
         $unread=synchronize($userId,$format);
         db()->commit();rebuild_cache();
-        json_reply(['revision'=>file_get_contents("$privateDir/$userId.rev"),'unread'=>$unread]);return;
+        json_reply(['revision'=>file_get_contents("$privateDir/$userId.rev"),'unread'=>$unread,
+                    'next_event_at'=>(int)file_get_contents("$privateDir/$userId.event")]);return;
     }
     if($session['mode']==='browser'){hidden_input('session',$token);hidden_input('csrf',$session['csrf']);}
     if($native)hidden_input('format','native');
