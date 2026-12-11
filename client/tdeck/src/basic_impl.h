@@ -14,7 +14,7 @@ public:
     char32_t cell(int x, int y) const { return screen[(top + y) % rows][x]; }
     bool changed = false;
 
-    int fre();
+    int fre()override;
 
 
     // in basic_app.cpp:
