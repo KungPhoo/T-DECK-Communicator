@@ -24,7 +24,7 @@ void webAction(const std::string& target, const std::string& title) {
     if (target.rfind("tel:", 0) == 0 || target.rfind("sms:", 0) == 0) {
         auto number = target.substr(4);
         bool dial   = target[0] == 't';
-        dialog((dial ? "Dial " : "Compose SMS to ") + number + "?",
+        dialog((dial ? "Dial " : "Compose SMS to ") + phoneLabel(number) + "?",
                [number, dial]() {
                    if (dial) {
                        stopMusic();

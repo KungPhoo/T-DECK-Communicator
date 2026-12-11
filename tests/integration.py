@@ -109,6 +109,17 @@ def run(url, admin, password, wait_for_timer):
     activate(client, timer_message, 'Cancel timer')
     contact = client.post(op='app.add', room_id=rooms['Contacts'], fn='Contact '+stamp, email='test@example.invalid')
     assert control(contact, 'Contact '+stamp)
+    phone = '+49' + str(int(stamp, 16))
+    client.post(op='app.add', room_id=rooms['Contacts'], fn='Phone '+stamp, tel=phone)
+    page = client.post(op='phone_contacts')
+    rows = list(page['contacts'])
+    while len(rows) < page['total']:
+        page = client.post(op='phone_contacts', offset=str(len(rows)), version=page['version'])
+        assert page['contacts']
+        rows.extend(page['contacts'])
+    assert [phone, 'Phone '+stamp] in rows
+    assert all(name != 'Contact '+stamp for _, name in rows)
+    assert other.post(op='phone_contacts')['contacts'] == []
     if wait_for_timer:
         title = 'Due ' + stamp
         client.post(op='app.start', room_id=rooms['Timer'], duration='00:01', label=title)
