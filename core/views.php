@@ -165,6 +165,9 @@ function portal(string $op): void {
         demand(str_starts_with($op,'app.') && isset(apps()[$ctx['app']]),'Unknown action.');
         if($m)demand(array_key_exists($op,hook($ctx['app'],'getMessageActions',$ctx,$m)??[]),'Action unavailable.',403);
         emit_event($ctx,['type'=>'action','trigger'=>$op,'id'=>$mid,'message_id'=>$mid]);
+        if($m){
+            $m=message_access($mid);
+        }
     }
     $room=room_access($view);$ctx=context($m?$origin:$room,$view);
     if(($_POST['native_layout']??'')==='grid1'){
