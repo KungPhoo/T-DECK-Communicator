@@ -85,30 +85,43 @@ public:
         mbedtls_x509_crt_free(&roots);
     }
     int connect(const char* host, uint16_t port, int32_t) override {
-        if (time(nullptr) < 1672531200 || mbedtls_x509_crt_parse(&roots, (const unsigned char*)pem.c_str(), pem.size() + 1) != 0 || mbedtls_ssl_config_defaults(&config, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT) != 0) {
+        if (time(nullptr) < 1672531200
+            || mbedtls_x509_crt_parse(&roots, (const unsigned char*)pem.c_str(), pem.size() + 1) != 0
+            || mbedtls_ssl_config_defaults(&config, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT) != 0) {
             return 0;
         }
         mbedtls_ssl_conf_authmode(&config, MBEDTLS_SSL_VERIFY_REQUIRED);
         mbedtls_ssl_conf_ca_chain(&config, &roots, nullptr);
-        if (mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &entropy, nullptr,
-                                  0)
-            != 0) {
+        if (mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &entropy, nullptr, 0) != 0) {
             return 0;
         }
         mbedtls_ssl_conf_rng(&config, mbedtls_ctr_drbg_random, &drbg);
         mbedtls_ssl_conf_verify(&config, checkDates, nullptr);
-        if (mbedtls_ssl_setup(&ssl, &config) != 0 || mbedtls_ssl_set_hostname(&ssl, host) != 0 || !tcp.open(host, port)) {
+        if (mbedtls_ssl_setup(&ssl, &config) != 0
+            || mbedtls_ssl_set_hostname(&ssl, host) != 0) {
             return 0;
         }
+
+        const uint32_t tcpStart = millis();
+        const bool opened       = tcp.open(host, port);
+        if (!opened) {
+            return 0;
+        }
+
         mbedtls_ssl_set_bio(&ssl, this, sendBytes, receiveBytes, nullptr);
-        uint32_t start = millis();
+        const uint32_t start = millis();
+        unsigned waits       = 0;
         int rc;
         do {
             rc = mbedtls_ssl_handshake(&ssl);
             if (waiting(rc)) {
+                ++waits;
                 delay(10);
             }
         } while (waiting(rc) && millis() - start < 30000);
+        Serial.printf("TLS handshake: %lu ms, waits=%u, rc=%d\n",
+                      (unsigned long)(millis() - start), waits, rc);
+
         live = rc == 0 && mbedtls_ssl_get_verify_result(&ssl) == 0;
         if (!live) {
             connectError = rc == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED

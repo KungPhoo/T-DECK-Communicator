@@ -452,7 +452,7 @@ bool startRequest(Job kind, Fields fields) {
         return false;
     }
     if (!networkReady()) {
-        say("Waiting for Wi-Fi or cellular");
+        say("Network not ready. Try again");
         return false;
     }
     auto url = endpointURL(get("endpoint"));
@@ -524,6 +524,7 @@ void complete() {
     if (!request || !request->done.load()) {
         return;
     }
+
     // HTTPClient returns this code only when connect failed, before it wrote a
     // request.
     if (!request->cellular && request->reply.code == HTTPC_ERROR_CONNECTION_REFUSED && dataReady()) {
@@ -604,6 +605,7 @@ void complete() {
             say("Invalid native page");
             return;
         }
+
         negotiatedSmsRoom = next.values["device_sms_room"];
         if (negotiatedSmsRoom.empty() || negotiatedSmsRoom.size() > 10 || negotiatedSmsRoom.find_first_not_of("0123456789") != std::string::npos || negotiatedSmsRoom == "0") {
             negotiatedSmsRoom.clear();
@@ -1542,8 +1544,8 @@ void loop() {
     }
     board::cst66xx::Report report;
     ui::Input in;
-    if (!kbdLocked && hw.touch.poll(report)) {
-        if (hw.decoder.decode(report, in) && frontlightOn(millis())) {
+    if (frontlightOn(millis()) && hw.touch.poll(report)) {
+        if (hw.decoder.decode(report, in)) {
             activity();
             touchInput(in);
         }
