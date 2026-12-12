@@ -1087,31 +1087,28 @@ const char* barSymbol(int percent) {
     if (percent < 0) {
         return u8"☒";
     }
-    if (percent > 90) {
+    if (percent > 88) {
         return u8"█";
     }
-    if (percent > 80) {
+    if (percent > 75) {
         return u8"▇";
     }
-    if (percent > 70) {
+    if (percent > 68) {
         return u8"▆";
     }
-    if (percent > 60) {
+    if (percent > 50) {
         return u8"▅";
     }
-    if (percent > 50) {
+    if (percent > 38) {
         return u8"▄";
     }
-    if (percent > 40) {
+    if (percent > 25) {
         return u8"▃";
     }
-    if (percent > 30) {
+    if (percent > 20 /*13*/) {
         return u8"▂";
     }
-    if (percent > 20) {
-        return u8"▁";
-    }
-    return u8"!";
+    return u8"!"; // u8"▁";
 }
 
 // line 0: status bar
