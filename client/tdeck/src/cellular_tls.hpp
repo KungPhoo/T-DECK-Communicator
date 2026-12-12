@@ -7,6 +7,7 @@
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/entropy.h>
 #include <mbedtls/net_sockets.h>
+#include <mbedtls/sha256.h>
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509_crt.h>
 
@@ -30,15 +31,72 @@ class CellularTLS final : public WiFiClient {
     mbedtls_ctr_drbg_context drbg;
     bool live         = false;
     uint32_t lastData = 0, startedAt = 0;
-    static int checkDates(void*, mbedtls_x509_crt* cert, int, uint32_t* flags) {
-        auto stamp = [](const mbedtls_x509_time& d) {
-            return std::array<int, 6> { d.year, d.mon, d.day, d.hour, d.min, d.sec };
-        };
-        time_t epoch = time(nullptr);
+    using Timestamp = std::array<int, 6>;
+    using CaHash = std::array<unsigned char, 32>;
+
+    static Timestamp utc(time_t epoch) {
         struct tm t { };
         gmtime_r(&epoch, &t);
-        std::array<int, 6> now { t.tm_year + 1900, t.tm_mon + 1, t.tm_mday,
-                                 t.tm_hour, t.tm_min, t.tm_sec };
+        return { t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec };
+    }
+
+    // Only one HTTP worker owns the modem at a time. Keep one verified session
+    // across workers, without retaining any references to the previous request.
+    struct SessionCache {
+        mbedtls_ssl_session session;
+        std::string host;
+        uint16_t port = 0;
+        CaHash ca { };
+        Timestamp validTo { };
+        time_t verifiedAt = 0;
+        uint32_t lifetime = 0;
+
+        SessionCache() { mbedtls_ssl_session_init(&session); }
+        ~SessionCache() { mbedtls_ssl_session_free(&session); }
+
+        void clear() {
+            mbedtls_ssl_session_free(&session);
+            mbedtls_ssl_session_init(&session);
+            lifetime = 0;
+        }
+
+        bool valid(time_t now) const {
+            return lifetime && now >= verifiedAt && now - verifiedAt < lifetime && utc(now) <= validTo;
+        }
+
+        void save(mbedtls_ssl_context& ssl, const char* server, uint16_t serverPort,
+                  const CaHash& hash, const Timestamp& chainExpiry, time_t verified) {
+            clear();
+            if (mbedtls_ssl_get_session(&ssl, &session) != 0) {
+                clear();
+                return;
+            }
+            if (!session.id_len && !session.ticket_len) {
+                clear();
+                return;
+            }
+            host = server;
+            port = serverPort;
+            ca = hash;
+            validTo = chainExpiry;
+            verifiedAt = verified;
+            lifetime = 3600;
+            if (session.ticket_len && session.ticket_lifetime) {
+                lifetime = std::min(lifetime, session.ticket_lifetime);
+            }
+        }
+    };
+
+    Timestamp chainExpiry { };
+    static int checkDates(void* context, mbedtls_x509_crt* cert, int, uint32_t* flags) {
+        auto stamp = [](const mbedtls_x509_time& d) {
+            return Timestamp { d.year, d.mon, d.day, d.hour, d.min, d.sec };
+        };
+        auto& expiry = static_cast<CellularTLS*>(context)->chainExpiry;
+        if (!expiry[0] || stamp(cert->valid_to) < expiry) {
+            expiry = stamp(cert->valid_to);
+        }
+        const auto now = utc(time(nullptr));
         if (now < stamp(cert->valid_from)) {
             *flags |= MBEDTLS_X509_BADCERT_FUTURE;
         }
@@ -91,21 +149,41 @@ public:
             return 0;
         }
         mbedtls_ssl_conf_authmode(&config, MBEDTLS_SSL_VERIFY_REQUIRED);
+        mbedtls_ssl_conf_session_tickets(&config, MBEDTLS_SSL_SESSION_TICKETS_ENABLED);
         mbedtls_ssl_conf_ca_chain(&config, &roots, nullptr);
         if (mbedtls_ctr_drbg_seed(&drbg, mbedtls_entropy_func, &entropy, nullptr, 0) != 0) {
             return 0;
         }
         mbedtls_ssl_conf_rng(&config, mbedtls_ctr_drbg_random, &drbg);
-        mbedtls_ssl_conf_verify(&config, checkDates, nullptr);
+        mbedtls_ssl_conf_verify(&config, checkDates, this);
         if (mbedtls_ssl_setup(&ssl, &config) != 0
             || mbedtls_ssl_set_hostname(&ssl, host) != 0) {
             return 0;
         }
 
-        const uint32_t tcpStart = millis();
+        static SessionCache cache;
+        CaHash hash { };
+        const bool hashed = mbedtls_sha256_ret(reinterpret_cast<const unsigned char*>(pem.data()),
+                                               pem.size(), hash.data(), 0) == 0;
+        if (!hashed || cache.host != host || cache.port != port || cache.ca != hash) {
+            cache.clear();
+        }
         const bool opened       = tcp.open(host, port);
         if (!opened) {
             return 0;
+        }
+
+        chainExpiry = { };
+        bool offered = cache.valid(time(nullptr));
+        if (!offered) {
+            cache.clear();
+        } else if (mbedtls_ssl_set_session(&ssl, &cache.session) != 0) {
+            cache.clear();
+            offered = false;
+            if (mbedtls_ssl_session_reset(&ssl) != 0 || mbedtls_ssl_set_hostname(&ssl, host) != 0) {
+                connectError = "TLS session setup failed";
+                return 0;
+            }
         }
 
         mbedtls_ssl_set_bio(&ssl, this, sendBytes, receiveBytes, nullptr);
@@ -119,10 +197,23 @@ public:
                 delay(10);
             }
         } while (waiting(rc) && millis() - start < 30000);
-        Serial.printf("TLS handshake: %lu ms, waits=%u, rc=%d\n",
-                      (unsigned long)(millis() - start), waits, rc);
-
         live = rc == 0 && mbedtls_ssl_get_verify_result(&ssl) == 0;
+        // A full certificate handshake invokes checkDates, including when the
+        // server declines resumption. A resumed session keeps its original age.
+        const bool resumed = live && offered && !chainExpiry[0];
+        if (resumed && !cache.valid(time(nullptr))) {
+            live = false;
+        }
+        if (live && hashed) {
+            const auto expiry = resumed ? cache.validTo : chainExpiry;
+            const auto verified = resumed ? cache.verifiedAt : time(nullptr);
+            cache.save(ssl, host, port, hash, expiry, verified);
+        } else {
+            cache.clear();
+        }
+        const char* mode = resumed ? "resumed" : (offered ? "fallback" : "full");
+        Serial.printf("TLS handshake: %lu ms, waits=%u, rc=%d, mode=%s, cached=%d\n",
+                      (unsigned long)(millis() - start), waits, rc, live ? mode : "failed", int(cache.lifetime != 0));
         if (!live) {
             connectError = rc == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED
                              ? "TLS certificate check failed"
