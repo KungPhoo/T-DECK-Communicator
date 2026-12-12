@@ -12,6 +12,16 @@ function handleEvent($ctx,$e){
     if($e['type']==='scheduled'){\reminder($ctx,$e);return;}
     if($e['type']!=='action')return;
     if($e['trigger']==='app.cancel'){\query('UPDATE messages SET event_at=NULL WHERE id=? AND event_done_at IS NULL',[$e['message_id']]);return;}
+    if($e['trigger']==='app.restart'){
+        \demand($e['message_id'],'Choose a timer.');
+        $timer=\message_access($e['message_id']);
+        $seconds=timer_duration($ctx,$timer);
+        \demand($seconds>0,'Timer restart unavailable.',403);
+        $due=gmdate('Y-m-d H:i:s',time()+$seconds);
+        \query('UPDATE messages SET event_at=?,event_done_at=NULL,last_changed_at=UTC_TIMESTAMP(6) WHERE id=?',
+            [$due,$timer['id']]);
+        return;
+    }
     \demand($e['trigger']==='app.start' && !$e['message_id'],'Unknown timer action.');
     $s=\field('duration',8);
     \demand(preg_match('/^(\d{2,4}):([0-5]\d)$/D',$s,$match),'Enter a duration in HH:MM.');
@@ -21,5 +31,21 @@ function handleEvent($ctx,$e){
     \post_message($ctx,$ctx['user_id'],$label,$s,['duration'=>$seconds],gmdate('Y-m-d H:i:s',time()+$seconds));
 }
 function getMessageActions($ctx,$m): array {
-    return $m['event_at'] && !$m['event_done_at'] && $m['sender_id']==$ctx['user_id']?['app.cancel'=>\tr('Cancel timer')]:[];
+    $actions=[];
+    if(timer_duration($ctx,$m)>0){
+        $actions['app.restart']=\tr('Restart timer');
+    }
+    if($m['event_at'] && !$m['event_done_at'] && $m['sender_id']==$ctx['user_id']){
+        $actions['app.cancel']=\tr('Cancel timer');
+    }
+    return $actions;
+}
+
+function timer_duration($ctx,$m): int {
+    if($m['sender_id']!=$ctx['user_id'] || $m['room_id']!=$ctx['room_id']){
+        return 0;
+    }
+    $data=json_decode($m['app_data'],true);
+    $seconds=$data['duration']??0;
+    return is_int($seconds) && $seconds>0 && $seconds<10000*3600?$seconds:0;
 }
