@@ -42,18 +42,24 @@ function renderMessage($ctx,$message): void {
     }
 
     \p(\b(\tr('Next 12 hours (3 h each)')));
-    \p(\tr('Min/max °C | Rain | km/h'));
+    // The T-DECK gives table columns equal widths. Use compact time and
+    // date labels and put the icon beside the rain chance.
+    $columns=[\tr('Min°'),\tr('Max°'),\tr('km/h'),\tr('Rain')];
+    $rows=[array_merge([\tr('HHMM')],$columns)];
     for($i=0;$i<4;$i++){
         $start=$hour+$i*10800;
-        $label=$now->setTimestamp($start)->format('H:i');
-        \p(forecastRow($weather,$label,$start,$start+10800));
+        $label=$now->setTimestamp($start)->format('Hi');
+        $rows[]=forecastRow($weather,$label,$start,$start+10800);
     }
+    \table($rows);
 
     \p(\b(\tr('Next 7 days')));
+    $rows=[array_merge([\tr('DDMM')],$columns)];
     for($day=$tomorrow;$day<$end;$day=$next){
         $next=$day->modify('+1 day');
-        \p(forecastRow($weather,$day->format('d.m.'),$day->getTimestamp(),$next->getTimestamp()));
+        $rows[]=forecastRow($weather,$day->format('dm'),$day->getTimestamp(),$next->getTimestamp());
     }
+    \table($rows);
     \p(\tr('Rain shows peak hourly chance.'));
 }
 
@@ -87,7 +93,7 @@ function fetchForecast(float $lat,float $lon,int $start,int $end): array {
     return $hours;
 }
 
-function forecastRow(array $weather,string $label,int $start,int $end): string {
+function forecastRow(array $weather,string $label,int $start,int $end): array {
     $temperatures=$rain=$wind=$icons=[];
     foreach($weather as $stamp=>$hour){
         if($stamp<$start || $stamp>=$end){
@@ -108,10 +114,12 @@ function forecastRow(array $weather,string $label,int $start,int $end): string {
         }
     }
     arsort($icons);
-    $temperature=$temperatures?sprintf('%.0f/%.0f',min($temperatures),max($temperatures)):'–';
+    $low=$temperatures?sprintf('%.0f',min($temperatures)):'–';
+    $high=$temperatures?sprintf('%.0f',max($temperatures)):'–';
     $chance=$rain?sprintf('%.0f%%',max($rain)):'–';
     $speed=$wind?sprintf('%.0f',max($wind)):'–';
-    return sprintf('%s %s %s %s %s',$label,array_key_first($icons)??'?',$temperature,$chance,$speed);
+    $icon=array_key_first($icons)??'?';
+    return [$label,$low,$high,$speed,$icon.$chance];
 }
 
 function weatherIcon(string $icon): string {
