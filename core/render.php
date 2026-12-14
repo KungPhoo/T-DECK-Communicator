@@ -94,7 +94,8 @@ function nativeBold($str){
     $bstr='░';
     foreach (mb_str_split($str) as $char) {
         if($char == ' ') {$char = '░';}
-        $bstr=$bstr.$char.'░';
+        // TODO all upper case
+        //$bstr=$bstr.$char.'░';
     }
     return $bstr;
 }

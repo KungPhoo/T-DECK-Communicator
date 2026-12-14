@@ -22,11 +22,11 @@ public:
 // then call these BASIC runtime functions:
 namespace BASIC {
 enum StepResult {
-    OK         = 0,
+    RUNNING    = 0,
     NEED_INPUT = 1,
-    QUIT       = 2,
-    NEED_RESET = 3,
-    ERROR      = 4
+    QUIT       = 3,
+    NEED_RESET = 4,
+    ERROR      = 5
 };
 
 // reset and initialize the BASIC interpreter

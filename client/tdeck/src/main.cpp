@@ -1133,16 +1133,18 @@ void drawStatusBar(){
         charging ? u8"🔌" : " ",
         clockText,
         // u8"🔓",
-        keyboard.shift ? u8"🗚" : " ",
-        keyboard.alt ? u8"⎇" : " ",
         keyboard.mic ? u8"🎙" : " ",
+        keyboard.shift ? u8"🗚" : " ",
         keyboard.sym ? u8"⎈" : " ",
+        keyboard.alt ? (keyboard.altlock ? "⎇🔒" : u8"⎇🔓") : "  ",
         enabled("mute") ? "🔇" : u8"♪");
 
     decode(bar, statusText);
     line(0, statusText);
     line(1, notice);
 }
+
+
 
 void drawEditorRows(int first, int count) {
     auto focus     = editor.location(editor.cursor);
@@ -1219,7 +1221,7 @@ void draw() {
                                                  : modal,
                    callVisible() && incomingCall ? "↲ Answer   N Decline"
                    : callVisible() && activeCall ? "               N End call"
-                   : modal.rfind("Missed call\n", 0) == 0
+                   : modal.rfind("Missed call\n", 0) == 0 // TODO never rely on text
                        ? "↲ Phone    N Dismiss"
                    : modal.rfind("Save to your SMS room?", 0) == 0
                        ? "↲ Save     N Delete"

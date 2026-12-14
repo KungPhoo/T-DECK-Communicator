@@ -63,22 +63,22 @@ void refreshInfo() {
     std::vector<std::string> rows {
         // hw.modem.netlightReport(),
         "Battery: " + percent(battery) + (charging ? " (charging)" : ""),
-        "RAM free: " + percent(freePercent(ESP.getFreeHeap(), ESP.getHeapSize())),
-        "PSRAM free: " + percent(freePercent(ESP.getFreePsram(), ESP.getPsramSize())),
-        "SD free: " + percent(freePercent(sdTotal - sdUsed, sdTotal)),
+        "RAM: " + percent(freePercent(ESP.getFreeHeap(), ESP.getHeapSize())),
+        "PSRAM: " + percent(freePercent(ESP.getFreePsram(), ESP.getPsramSize())),
+        "SD: " + percent(freePercent(sdTotal - sdUsed, sdTotal)),
         "Next event: " + nextEventText(),
         "Unread count: " + std::to_string(unread),
         std::string("Mode: ") + (quiet() ? "Do not disturb" : radiosAllowed() ? "Normal"
                                                                               : "Bedtime"),
-        "Polling: " + (mode != Mode::Normal ? std::string("paused") : pollInterval ? std::to_string(pollInterval / 1000) + " s"
+        "Poll: " + (mode != Mode::Normal ? std::string("paused") : pollInterval ? std::to_string(pollInterval / 1000) + " s"
                                                                                    : "on home entry"),
         std::string("Sound: ") + (enabled("mute") ? "muted" : "on"),
         "CPU: " + std::to_string(getCpuFrequencyMhz()) + " MHz",
-        "Wi-Fi: " + (wifi >= 0 ? percent(wifi) : std::string(WiFi.getMode() == WIFI_OFF ? "off" : "disconnected")),
-        "Cell signal: " + percent(hw.modem.signalPercent()),
+        "WiFi: " + (wifi >= 0 ? percent(wifi) : std::string(WiFi.getMode() == WIFI_OFF ? "off" : "disconnected")) + "Cell: " + percent(hw.modem.signalPercent()),
         std::string("Modem: ") + modemStatus(hw.modem.state()),
         std::string("Bluetooth: ") + (btOn ? "on" : "off") + "  Motion: " + (enabled("gyroscope") ? "on" : "off"),
         std::string("GPS: ") + (radiosAllowed() && enabled("gps") ? "on" : "off") + "   LoRa: " + (radiosAllowed() && enabled("lora") ? "on" : "off"),
+        std::string("Build: ") + __DATE__ " " __TIME__,
     };
     if (rows != infoRows) {
         infoRows = std::move(rows);

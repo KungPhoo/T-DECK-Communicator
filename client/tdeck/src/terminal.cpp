@@ -2,11 +2,11 @@
 #include <cctype>
 namespace term {
 
-std::string inv(const char* str){
+std::string inv(const char* str) {
     return std::string(term::inverseVideo) + str + term::inverseVideo;
 }
-std::string inv(char c){
-    return std::string(term::inverseVideo) + std::string(1,c) + term::inverseVideo;
+std::string inv(char c) {
+    return std::string(term::inverseVideo) + std::string(1, c) + term::inverseVideo;
 }
 
 bool decode(const std::string& s, Text& out) {
@@ -365,7 +365,7 @@ void Page::layout() {
             }
 
             const bool afterButton = button && !controls.empty() && records[controls.back().record].op == 'a'
-                && controls.back().row == y && controls.back().x + controls.back().length == x;
+                                  && controls.back().row == y && controls.back().x + controls.back().length == x;
             if (x + len + int(afterButton) > limit()) {
                 nl();
             } else if (afterButton) {
@@ -483,7 +483,16 @@ uint32_t Keyboard::press(unsigned k) {
         return 0;
     }
     if (k == 30) {
-        alt = !alt;
+        if (!alt) {
+            alt = true;
+        } else {
+            if (altlock) {
+                altlock = false;
+                alt     = false;
+            } else{
+                altlock = true;
+            }
+        }
         sym = false;
     } else if (k == 32) {
         sym = !sym;
@@ -557,16 +566,16 @@ uint32_t Keyboard::press(unsigned k) {
     } else if (shift && c >= 'a' && c <= 'z') {
         c -= 32;
     }
-    // = sym // sym stays locked -Y cursor movement
-    // = alt // alt stays to fast type numbers or calculate something
+    // = sym // sym stays to quicky use cursor keys
     shift = mic = false;
+    if(!altlock){alt=false;}
     return c;
 }
-void Keyboard::untoggleAllKeys(){
-    sym=false;
-    alt=false;
-    shift=false;
-    mic=false;
+void Keyboard::untoggleAllKeys() {
+    sym   = false;
+    alt   = false;
+    shift = false;
+    mic   = false;
 }
 size_t Editor::rowEnd(size_t start) const {
     size_t end = start;

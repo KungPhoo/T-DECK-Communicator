@@ -47,7 +47,7 @@ constexpr uint32_t up = 0x110000, down = up + 1, left = up + 2, right = up + 3,
                    insertSpace = up + 7, insertLine = up + 8, picker = up + 9,
                    mute = up + 10;
 struct Keyboard {
-    bool shift = false, alt = false, sym = false, mic = false, german = false;
+    bool shift = false, alt = false, altlock = false, sym = false, mic = false, german = false;
     uint32_t press(unsigned scan);
     void untoggleAllKeys();
 };

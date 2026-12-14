@@ -1,8 +1,8 @@
 <?php
 namespace apps\home;
 function renderRoomHeader($ctx){
-    global $username;
-    \p(\b($username.' · '.local_time(gmdate('Y-m-d H:i:s'))));
+    // global $username;
+    // \p(\b($username.' · '.local_time(gmdate('Y-m-d H:i:s'))));
 }
 function renderRoomFooter($ctx){
     \group("Add User");

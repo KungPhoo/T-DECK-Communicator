@@ -66,6 +66,7 @@ void saveMissedCall(const std::string& number) {
         id += hex[byte & 15];
     }
     const auto now = time(nullptr);
+    
     std::string record = "[message]\nid=" + id + "\nprotocol=missed_call\nsender=" + plain(number)
                        + "\ntimestamp=" + std::to_string(now) + "\n\n[body]\nMissed call";
     if (!sdOK || !disk::save("/incomming/" + id + ".ini", record)) {
@@ -135,10 +136,12 @@ void queues() {
             sender += 8;
             phone = data.substr(sender, data.find('\n', sender) - sender);
         }
-        if (data.find("\nprotocol=missed_call\n") < at) {
-            showMissedCall(p, phone, data.substr(0, at));
-            return;
-        }
+
+        // show missed call as if it was an SMS
+        // if (data.find("\nprotocol=missed_call\n") < at) {
+        //     showMissedCall(p, phone, data.substr(0, at));
+        //     return;
+        // }
         std::string dest  = get("endpoint") + "\naccount=" + get("username") + "\nroom=@sms";
         std::string clean = data.substr(0, at) + "\nendpoint=" + dest + "\n[body]\n" + plain(data.substr(at + 8));
         dialog(

@@ -186,16 +186,19 @@ function portal(string $op): void {
     if(!$native){
         room_link(tr('Home'),room_for($userId,'home'));
     }
-    room_link(tr('🔙'),$m?$view:room_for($userId,'home'));
+    if($m){
+        room_link('🔙',$view);
+    }
 
     $starred=scalar('SELECT 1 FROM favorites WHERE user_id=? AND target_type=? AND target_id=?',[$userId,$mid?'message':'room',$mid?:$view]);
     action('star',$starred?'★':'☆');
-    action('notifications','⏰ Notifications');
+    action('notifications','🔔');
 
     if(!$native){
-        action('logout','🚪Sign Out');
+        action('logout','🚪 Sign Out');
     }
     // =================================
+
     hr();
 
     if($op==='edit_form'){

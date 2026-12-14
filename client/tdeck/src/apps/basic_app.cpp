@@ -67,7 +67,8 @@ void closeBasic() {
 
 static void basicPrompt() {
     auto message = notice;
-    startEdit(basicEditId, "READY.", "", false);
+
+    startEdit(basicEditId, BASIC::basicDirectMode() ?  "READY." : "INPUT?", "", false);
     notice   = std::move(message);
     firstKey = true;
 }
@@ -78,7 +79,7 @@ void serviceBasic(uint32_t now) {
     }
     const uint32_t started = micros();
     auto result = BASIC::basicStep();
-    for (unsigned steps = 1; result == BASIC::OK && steps < 10 && micros() - started < 2000; ++steps) {
+    for (unsigned steps = 1; result == BASIC::RUNNING && steps < 10 && micros() - started < 2000; ++steps) {
         result = BASIC::basicStep();
     }
     if (result == BASIC::QUIT) {
