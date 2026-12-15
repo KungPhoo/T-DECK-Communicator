@@ -115,12 +115,12 @@ inline bool readText(const std::string& path, term::Text& text, bool& trimmed) {
     trimmed |= f.available() || !carry.empty();
     return true;
 }
-inline bool basenameOK(const std::string& s) {
+inline bool basenameOK(const std::string& s, bool allowSpaces = false) {
     if (s.empty() || s.size() > 64 || s[0] == '.' || s.find("..") != s.npos) {
         return false;
     }
     for (unsigned char c : s) {
-        if (!(isalnum(c) || c == '-' || c == '_' || c == '.')) {
+        if (!(isalnum(c) || c == '-' || c == '_' || c == '.' || (allowSpaces && c == ' '))) {
             return false;
         }
     }
