@@ -3,10 +3,12 @@ namespace apps\weather;
 
 require_once __DIR__.'/geolocation.php';
 
-function renderRoomHeader($ctx): void {
+function renderRoomHeader($ctx): void {}
+
+function renderRoomFooter($ctx): void {
+    \group(tr('Add Place'));
     \line_input('city','City');
-    \action('app.add','Add city');
-    \group('Cities');
+    \action('app.add',tr('Add'));
 }
 
 function handleEvent($ctx,$event): void {
@@ -41,26 +43,26 @@ function renderMessage($ctx,$message): void {
         return;
     }
 
-    \p(\b(\tr('Next 12 hours (3 h each)')));
+    \p(\b(\tr('Next 16 hours')));
     // The T-DECK gives table columns equal widths. Use compact time and
     // date labels and put the icon beside the rain chance.
-    $columns=[\tr('Min°'),\tr('Max°'),\tr('km/h'),\tr('Rain')];
-    $rows=[array_merge([\tr('HHMM')],$columns)];
+    $columns=[' ',\tr('°C'),\tr('km/h'),\tr('%')];
+    $rows=[array_merge(['🕛'],$columns)];
     for($i=0;$i<4;$i++){
-        $start=$hour+$i*10800;
-        $label=$now->setTimestamp($start)->format('Hi');
+        $start=$hour+$i*14400; // 4h. 3h=10800;
+        $label=$now->setTimestamp($start)->format('H');
         $rows[]=forecastRow($weather,$label,$start,$start+10800);
     }
     \table($rows);
 
-    \p(\b(\tr('Next 7 days')));
-    $rows=[array_merge([\tr('DDMM')],$columns)];
+    \p(\b(\tr('📆 Next 7 days')));
+    $rows=[array_merge(['📆'],$columns)];
     for($day=$tomorrow;$day<$end;$day=$next){
         $next=$day->modify('+1 day');
-        $rows[]=forecastRow($weather,$day->format('dm'),$day->getTimestamp(),$next->getTimestamp());
+        $rows[]=forecastRow($weather,$day->format('d.m'),$day->getTimestamp(),$next->getTimestamp());
     }
     \table($rows);
-    \p(\tr('Rain shows peak hourly chance.'));
+    // \p(\tr('Rain shows peak hourly chance.'));
 }
 
 function fetchForecast(float $lat,float $lon,int $start,int $end): array {
@@ -116,10 +118,10 @@ function forecastRow(array $weather,string $label,int $start,int $end): array {
     arsort($icons);
     $low=$temperatures?sprintf('%.0f',min($temperatures)):'–';
     $high=$temperatures?sprintf('%.0f',max($temperatures)):'–';
-    $chance=$rain?sprintf('%.0f%%',max($rain)):'–';
+    $chance=$rain?sprintf('%.0f',max($rain)):'–';
     $speed=$wind?sprintf('%.0f',max($wind)):'–';
     $icon=array_key_first($icons)??'?';
-    return [$label,$low,$high,$speed,$icon.$chance];
+    return [$label,$icon,$low.'/'.$high,$speed,$chance];
 }
 
 function weatherIcon(string $icon): string {
@@ -130,11 +132,12 @@ function weatherIcon(string $icon): string {
         'cloudy'=>'☁',
         'rain'=>'☔',
         'sleet'=>'🌨',
-        'snow'=>'❄',
+        'snow'=>'⛄', // ❄
         'fog'=>'≋',
-        'wind'=>'🌬',
+        'wind'=>'🪁', // 🌬 🍃 
         'thunderstorm'=>'⚡',
         'hail'=>'⛈',
         default=>'?',
     };
 }
+

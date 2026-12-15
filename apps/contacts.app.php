@@ -31,7 +31,7 @@ function handleEvent($ctx,$e){
     $lines=[];
     foreach(['tel','email','org','note'] as $key){
         $v=\field($key,1000,false);
-        if($v!==''){$card[]=[$key,new \stdClass(),'text',$v];$lines[]=strtoupper($key).' · '.$v;}
+        if($v!==''){$card[]=[$key,new \stdClass(),'text',$v];$lines[]=strtoupper($key).'·'.$v;}
     }
     \post_message($ctx,$ctx['user_id'],$name,implode("\n",$lines),['vcard'=>['vcard',$card],'user_id'=>$linked]);
 }

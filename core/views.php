@@ -57,11 +57,11 @@ function render_message(array $m,array $room): void {
     global $ctx;
     $app=$room['app'];
     group(hook($app,'messageTitle',$ctx,$m)??$m['title']);
-    p($m['username'].' · '.local_time($m['last_changed_at']));
+    p($m['username'].'·'.local_time($m['last_changed_at']));
     if(isset(apps()[$app]) && function_exists("apps\\$app\\renderMessage"))hook($app,'renderMessage',$ctx,$m);
     else p($m['text']);
     if($app!=='' && !isset(apps()[$app]))p(tr('The original app is unavailable.'));
-    if($m['event_at'])p(tr('Scheduled').' · '.local_time($m['event_at']));
+    if($m['event_at'])p(tr('Scheduled').'·'.local_time($m['event_at']));
     foreach(hook($app,'getMessageActions',$ctx,$m)??[] as $name=>$label)action($name,$label);
     \br();
     room_link('🔙'.$room['name'],$room['id']);

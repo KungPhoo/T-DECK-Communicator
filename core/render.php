@@ -34,7 +34,7 @@ function time_input($name,$label,$default=''){control('time',$name,tr($label),$d
 function hidden_input($name,$value){control('hidden',$name,'',$value);}
 function action($name,$label){node('action',href(['op'=>$name],tr($label)));}
 function esc($s){return htmlspecialchars((string)$s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
-function nav($label,array $params){node('action',href($params,$label));}
+function nav($label,array $params){node('action',href($params,$label)); br();}
 
 function inline_html($s): string {
     if (!is_array($s)) return nl2br(esc($s));

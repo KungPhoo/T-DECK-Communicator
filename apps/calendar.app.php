@@ -13,7 +13,9 @@ function renderRoomHeader($ctx){
     $utc=new \DateTimeZone('UTC');
     $end=$first->modify('+1 month');
     $days=[]; // events available at day[$d]
-    foreach(\query('SELECT event_at FROM messages WHERE room_id=? AND event_at>=? AND event_at<?',[$ctx['room_id'],$first->setTimezone($utc)->format('Y-m-d H:i:s'),$end->setTimezone($utc)->format('Y-m-d H:i:s')]) as $r)$days[(int)\local_time($r['event_at'],'j')]=true;
+    foreach(\query('SELECT event_at FROM messages WHERE room_id=? AND event_at>=? AND event_at<?',[$ctx['room_id'],$first->setTimezone($utc)->format('Y-m-d H:i:s'),$end->setTimezone($utc)->format('Y-m-d H:i:s')]) as $r){
+        $days[(int)\local_time($r['event_at'],'j')]=true;
+    }
 
     \p(\b('=='.$month.'=='));
 

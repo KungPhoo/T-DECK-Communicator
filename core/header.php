@@ -54,6 +54,24 @@ function zone(): DateTimeZone {
 function local_time(string $utc,string $format='Y-m-d H:i'): string {
     return (new DateTimeImmutable($utc,new DateTimeZone('UTC')))->setTimezone(zone())->format($format);
 }
+function compact_local_date(string $utc): string
+{
+    $timezone = zone();
+    $date = (new DateTimeImmutable($utc, new DateTimeZone('UTC')))
+        ->setTimezone($timezone);
+    $today = new DateTimeImmutable('now', $timezone);
+
+    if ($date->format('Y-m-d') === $today->format('Y-m-d')) {
+        return tr('Today');
+    }
+    if ($date->format('o-W') === $today->format('o-W')) {
+        return $date->format('D'); // Mon
+    }
+    if ($date->format('Y') === $today->format('Y')) {
+        return $date->format('j M'); // 14 Nov
+    }
+    return $date->format('Y-m-d'); // 2025-11-14
+}
 function room_for(int $user,string $app): int {
     return (int)scalar('SELECT r.id FROM rooms r JOIN room_members rm ON rm.room_id=r.id WHERE rm.user_id=? AND r.app=? ORDER BY r.id LIMIT 1',[$user,$app]);
 }

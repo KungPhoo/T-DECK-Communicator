@@ -12,7 +12,7 @@ constexpr int width = 30, height = 16, maxRows = 768;
 constexpr char32_t inverse = 0x80000000u;
 constexpr int margin = 8, cellHeight = 16, footer = height + 2;
 
-constexpr char shortcuts[] = "PAOWERTXCVBNMISFGHJKLUDYZ";
+constexpr char shortcuts[] = "PAWERTISXCVBNMFGHJKLUDOYZ";
 constexpr char inverseVideo[] = "\x16";
 
 std::string inv(const char* str);
