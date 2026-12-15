@@ -69,6 +69,16 @@ try{
         return;
     }
     demand(scalar("SELECT enabled FROM users WHERE id=? AND type='user'",[$userId]),'Account unavailable.',403);
+    if($op==='contact_vcf'){
+        demand(!$native && isset(apps()['contacts']),'Contact download unavailable.',403);
+        $contact=message_access(number('message_id'));
+        demand(room_access($contact['room_id'])['app']==='contacts','Choose a contact.',404);
+        $vcard=hook('contacts','exportVcf',$contact);
+        header('Content-Type: text/vcard; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="contact-'.(int)$contact['id'].'.vcf"');
+        echo $vcard;
+        return;
+    }
     if($op==='phone_contacts'){
         $contacts=contact_names($userId);
         $offset=number('offset');

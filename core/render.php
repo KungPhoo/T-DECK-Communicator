@@ -44,7 +44,14 @@ function inline_html($s): string {
 }
 function render_html(array $nodes): void {
     header('Content-Type: text/html; charset=UTF-8');
-    echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><head><link rel="stylesheet" type="text/css" href="style.css" /></head><title>Communicator</title><h1>Communicator</h1><form method="post" action="index.php">';
+    $encoding='';
+    foreach($nodes as [$type,$value]){
+        if($type==='input' && $value['type']==='file'){
+            $encoding=' enctype="multipart/form-data"';
+            break;
+        }
+    }
+    echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><head><link rel="stylesheet" type="text/css" href="style.css" /></head><title>Communicator</title><h1>Communicator</h1><form method="post" action="index.php"'.$encoding.'>';
     $list=false;
     $group=false;
     foreach ($nodes as [$type,$v]) {
@@ -70,6 +77,7 @@ function render_html(array $nodes): void {
             if ($t!=='hidden') echo '<label>'.esc($v['label']);
             if ($t==='textarea') echo "<textarea name='$n'>$d</textarea>";
             elseif ($t==='checkbox') echo "<input type='checkbox' name='$n' value='1'".($v['default']?' checked':'').'>';
+            elseif ($t==='file') echo "<input type='file' name='$n' accept='$d'>";
             else echo "<input type='$t' name='$n' value='$d'>";
             if ($t!=='hidden') echo '</label>';
         }
@@ -132,6 +140,9 @@ function render_native(array $nodes, int $width, int $height): void {
         if ($grid && $type === 'li') { native_command('>'); native_inline($v); native_command('n'); continue; }
         switch ($type) {
         case 'input':
+            if ($v['type'] === 'file') {
+                break;
+            }
             if ($v['type'] === 'hidden') {
                 native_command('h', $v['name'], $v['default']);
                 break;
