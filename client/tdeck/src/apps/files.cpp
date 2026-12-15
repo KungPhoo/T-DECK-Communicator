@@ -24,7 +24,7 @@ void filesPage() {
     for (File f = dir.openNextFile(); f && files.size() < 512;
          f      = dir.openNextFile()) {
         std::string n = f.name();
-        if (n != "." && n != ".." && disk::basenameOK(n)) {
+        if (n != "." && n != ".." && disk::basenameOK(n, /*allowSpaces=*/true)) {
             files.push_back(n + (f.isDirectory() ? "/" : ""));
         }
     }
