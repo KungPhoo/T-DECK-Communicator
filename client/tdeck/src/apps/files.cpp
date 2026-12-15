@@ -220,7 +220,12 @@ void filesKey(uint32_t c) {
         openFile(false);
         return;
     }
-    if (c == 8 && !files.empty()) {
+    if( c == 8){
+        // up dir
+        selected = 0; // ../
+        // openFile(false);
+    }
+    if ((c == 'x' || c=='X') && !files.empty()) {
         std::string n = files[selected];
         if (n == ".." || n.back() == '/') {
             say("Select a regular file");
@@ -239,7 +244,8 @@ void filesKey(uint32_t c) {
 
 void drawFiles() {
     line(2, folder, true);
-    line(3, "↲ open  N new  E edit  ⇦ del");
+    //       XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+    line(3, "↲ open|⇦ up|N new|E edit|X del");
     for (size_t i = fileTop(); i < files.size() && i < fileTop() + fileRows;
          ++i) {
         line(4 + i - fileTop(), files[i], i == selected);

@@ -29,7 +29,7 @@ char32_t BASIC_TDECK::parseNextUtf8(const char*& text) {
     }
     return value;
 }
-int BASIC_TDECK::fre() {return ESP.getFreeHeap();}
+int BASIC_TDECK::fre() { return ESP.getFreeHeap(); }
 
 
 void BASIC_TDECK::newline() {
@@ -47,12 +47,15 @@ void BASIC_TDECK::print(const char* text) {
     while (auto c = parseNextUtf8(text)) {
         if (c == '\n') {
             newline();
-        } else if (c >= 32 && !(c >= 127 && c < 160)) {
-            if (column == term::width) {
+        } else /* if (c >= 32 && !(c >= 127 && c < 160)) */ {
+            if (column >= term::width) {
                 newline();
             }
-            screen[(top + row) % rows][column++] = c;
-            changed                              = true;
+            int pr = top + row;
+            if (pr < rows) {
+                screen[pr][column++] = c;
+            }
+            changed = true;
         }
     }
 }
