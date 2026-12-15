@@ -73,12 +73,20 @@ function importVcf($ctx): void {
 
     // Parse the entire file before writing anything. portal() runs in a transaction.
     $cards=parseVcf($contents);
-    foreach($cards as $card){
-        \post_message($ctx,$ctx['user_id'],$card['name'],$card['body'],[
-            'vcard'=>['vcard',$card['properties']],
-            'vcf'=>$card['vcf'],
-            'user_id'=>null,
-        ]);
+    global $eventCount;
+    $importEventCount=$eventCount;
+    try{
+        foreach($cards as $card){
+            // Each uploaded contact starts its own chain, like each due reminder.
+            $eventCount=0;
+            \post_message($ctx,$ctx['user_id'],$card['name'],$card['body'],[
+                'vcard'=>['vcard',$card['properties']],
+                'vcf'=>$card['vcf'],
+                'user_id'=>null,
+            ]);
+        }
+    }finally{
+        $eventCount=$importEventCount;
     }
 }
 
