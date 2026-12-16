@@ -43,11 +43,11 @@ function renderMessage($ctx,$message): void {
         return;
     }
 
-    \p(\b(\tr('Next 16 hours')));
+    \p(\b(\tr('🕛 Next 16 hours')));
     // The T-DECK gives table columns equal widths. Use compact time and
     // date labels and put the icon beside the rain chance.
     $columns=[' ',\tr('°C'),\tr('km/h'),\tr('%')];
-    $rows=[array_merge(['🕛'],$columns)];
+    $rows=[array_merge([tr('Time')],$columns)];
     for($i=0;$i<4;$i++){
         $start=$hour+$i*14400; // 4h. 3h=10800;
         $label=$now->setTimestamp($start)->format('H');
@@ -56,15 +56,20 @@ function renderMessage($ctx,$message): void {
     \table($rows);
 
     \p(\b(\tr('📆 Next 7 days')));
-    $rows=[array_merge(['📆'],$columns)];
+    $rows=[array_merge([tr('Date')],$columns)];
     for($day=$tomorrow;$day<$end;$day=$next){
         $next=$day->modify('+1 day');
         $rows[]=forecastRow($weather,$day->format('d.m'),$day->getTimestamp(),$next->getTimestamp());
     }
     \table($rows);
     // \p(\tr('Rain shows peak hourly chance.'));
-}
 
+    \p(\b(\tr('Sun')));
+    $sun = date_sun_info($now->setTime(12,0)->getTimestamp(), $lat, $lon);
+    $sunrise = date("H:i:s", $sun['sunrise']);
+    $sunset  = date("H:i:s", $sun['sunset']);
+    \p($sunrise . ' - ' . $sunset);
+}
 function fetchForecast(float $lat,float $lon,int $start,int $end): array {
     $query=http_build_query([
         'lat'=>$lat,
