@@ -191,13 +191,14 @@ function portal(string $op): void {
     }
 
     $starred=scalar('SELECT 1 FROM favorites WHERE user_id=? AND target_type=? AND target_id=?',[$userId,$mid?'message':'room',$mid?:$view]);
-    action('star',$starred?'★':'☆');
-    action('notifications','🔔');
+    action('star',$starred?'★':'☆'); // toggle starred/favorites
+    action('notifications','🔔⋮☰');   // show notification list
 
     if(!$native){
         action('logout','🚪 Sign Out');
     }
     // =================================
+
 
     hr();
 

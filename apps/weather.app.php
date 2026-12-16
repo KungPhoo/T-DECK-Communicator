@@ -66,8 +66,8 @@ function renderMessage($ctx,$message): void {
 
     \p(\b(\tr('Sun')));
     $sun = date_sun_info($now->setTime(12,0)->getTimestamp(), $lat, $lon);
-    $sunrise = date("H:i:s", $sun['sunrise']);
-    $sunset  = date("H:i:s", $sun['sunset']);
+    $sunrise = \local_time(gmdate('Y-m-d H:i:s', $sun['sunrise']), "H:i");
+    $sunset  = \local_time(gmdate('Y-m-d H:i:s', $sun['sunset'] ), "H:i");
     \p($sunrise . ' - ' . $sunset);
 }
 function fetchForecast(float $lat,float $lon,int $start,int $end): array {

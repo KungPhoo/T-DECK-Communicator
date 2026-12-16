@@ -53,7 +53,7 @@ void BASIC_TDECK::writeFile(std::string& filename, const char* text) {
 namespace client {
 void openBasic(const std::string& path) {
     beginView(View::Basic);
-    console = BASIC_TDECK { };
+    console.clearScreen();
     BASIC::basicReset(&console);
     if (!path.empty()) {
         BASIC::basicSendInput("LOAD \"" + path + "\"");
@@ -141,7 +141,7 @@ void basicEditorKey(uint32_t c) {
 
 void drawBasic() {
     for (int y = 0; y < console.rows; ++y) {
-        for (int x = 0; x < width; ++x) {
+        for (int x = 0; x < term::width; ++x) {
             if (auto c = console.cell(x, y)) {
                 hw.cell(x, y + console.firstRow, c);
             }

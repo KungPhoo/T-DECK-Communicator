@@ -6,14 +6,21 @@ namespace client {
 void device() {
     beginView(View::Device);
     add('g', { "Communicator" });
-    act("web", "Open server"); br();
-    act("settings", "Device settings"); br();
-    act("files", "Documents"); br();
-    act("sms", "SMS and calls"); br();
-    act("modes", "Modes"); br();
-    act("usb", "USB drive"); br();
-    act("info", "Info"); br();
-    act("basic", "BASIC");
+    act("web", " 🔄 Open server");
+    br();
+    act("settings", " 🔧 Device settings");
+    br();
+    act("files", " 📁 Documents");
+    br();
+    act("sms", " 🗩 SMS, 📞 Calls");
+    br();
+    act("modes", " 📳 Modes");
+    br();
+    act("usb", " 🖬 USB drive");
+    br();
+    act("info", " 📊 Info");
+    br();
+    act("basic", " 🖳 BASIC");
     br();
     page.layout();
 }

@@ -399,8 +399,8 @@ namespace BASIC {
         Ref ref(Tokens& t) { return {t.name(), indices(t)}; }
         void assign(const Ref& r, Value v) {
             check(stringName(r.name) == bool(v.index()), "TYPE MISMATCH");
-            check(r.name != "TIME" && r.name != "STATUS", "READ ONLY");
-            if (streq(r.name, "TIME$")) {
+            check(r.name != "TIME" && r.name != "STATUS" && r.name != "TI" && r.name != "ST", "READ ONLY");
+            if (streq(r.name, "TIME$") || streq(r.name, "TI$")) {
                 const Str& s = string(v);
                 check(r.indices.empty() && s.size() == 6 && std::all_of(s.begin(), s.end(), digit), "BAD TIME");
                 int h = std::stoi(s.substr(0, 2)), m = std::stoi(s.substr(2, 2)), sec = std::stoi(s.substr(4));
@@ -503,13 +503,13 @@ namespace BASIC {
                 return decimal(Str(tok), true);
             }
             Str n = t.name();
-            if (streq(n, "STATUS")) {
+            if (streq(n, "STATUS") || streq(n, "ST")) {
                 return double(pOs->STATUS);
             }
-            if (streq(n, "TIME")) {
+            if (streq(n, "TIME") || streq(n, "TI") ) {
                 return double(ticks());
             }
-            if (streq(n, "TIME$")) {
+            if (streq(n, "TIME$") || streq(n, "TI$") ) {
                 int sec = ticks() / 60;
                 char b[16];
                 std::snprintf(b, sizeof b, "%02d%02d%02d", sec / 3600, sec / 60 % 60, sec % 60);

@@ -24,14 +24,14 @@ void webAction(const std::string& target, const std::string& title) {
     if (target.rfind("tel:", 0) == 0 || target.rfind("sms:", 0) == 0) {
         auto number = target.substr(4);
         bool dial   = target[0] == 't';
-        dialog((dial ? "Dial " : "Compose SMS to ") + phoneLabel(number) + "?",
+        if (!dial) {
+            smsPage(number);
+            return;
+        }
+        dialog( "Dial " + phoneLabel(number) + "?",
                [number, dial]() {
-                   if (dial) {
-                       stopMusic();
-                       say(hw.modem.dial(number) ? "Dialing" : "Call unavailable");
-                   } else {
-                       smsPage(number);
-                   }
+            stopMusic();
+            say(hw.modem.dial(number) ? "Dialing" : "Call unavailable");
                });
         return;
     }
