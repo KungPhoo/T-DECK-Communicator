@@ -80,13 +80,16 @@ try{
         return;
     }
     if($op==='phone_contacts'){
-        $contacts=contact_names($userId);
+        $withFavorites=field('favorites',1,false)==='1';
+        $contacts=$withFavorites?contact_download_rows($userId):contact_names($userId);
         $offset=number('offset');
         $version=hash('sha256',json_encode($contacts,JSON_THROW_ON_ERROR));
         demand($offset<=count($contacts) && (!$offset || field('version',64)===$version),'Contacts changed. Download again.',409);
-        $rows=[];
-        foreach(array_slice($contacts,$offset,48,true) as $phone=>$name){
-            $rows[]=[(string)$phone,$name];
+        $rows=array_slice($contacts,$offset,48,true);
+        if($withFavorites){
+            $rows=array_values($rows);
+        }else{
+            $rows=array_map(static fn($phone,$name)=>[(string)$phone,$name],array_keys($rows),array_values($rows));
         }
         json_reply(['contacts'=>$rows,'version'=>$version,'total'=>count($contacts)]);
         return;
