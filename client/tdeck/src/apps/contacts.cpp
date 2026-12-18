@@ -7,15 +7,28 @@ namespace client {
 namespace {
 constexpr size_t bookLimit = 512 * 1024;
 constexpr char bookPath[] = "/contacts.tsv";
-std::string book, pending, version; // book ="\nnumber\tname\n..."
+std::string book, pending, version;
 size_t received = 0;
+std::vector<PhoneContact> entries;
+size_t selected = 0;
+constexpr size_t firstContactRow = 3;
+constexpr size_t contactRows = footer - firstContactRow - 1;
 
 std::string account() {
     return get("endpoint") + "\n" + get("username") + "\n";
 }
 void requestPage() {
-    if (startRequest(Job::Contacts, { { "op", "phone_contacts" }, { "offset", std::to_string(received) }, { "version", version } })) {
+    if (startRequest(Job::Contacts, { { "op", "phone_contacts" }, { "offset", std::to_string(received) }, { "version", version }, { "favorites", "1" } })) {
         say("Downloading contacts...");
+    }
+}
+
+void refreshEntries() {
+    entries.clear();
+    selected = 0;
+    if (view == View::Contacts) {
+        entries = phoneBookEntries(book);
+        dirty = true;
     }
 }
 }
@@ -24,10 +37,51 @@ void loadContacts() {
     if (!sdOK || !disk::read(bookPath, book, bookLimit) || book.rfind(account(), 0) != 0) {
         std::string().swap(book);
     }
+    refreshEntries();
 }
 
 std::string phoneLabel(const std::string& number) {
     return lookupPhone(book, number);
+}
+
+void openContacts() {
+    beginView(View::Contacts);
+    refreshEntries();
+}
+
+void contactsKey(uint32_t key) {
+    if (key == 27) {
+        device();
+        return;
+    }
+    if (entries.empty()) {
+        return;
+    }
+    if (key == '\r' || key == ok) {
+        smsPage(std::string(entries[selected].number));
+    } else if (key == ' ' || key == down) {
+        selected = (selected + 1) % entries.size();
+    } else if (key == previous || key == up) {
+        selected = (selected + entries.size() - 1) % entries.size();
+    }
+}
+
+void drawContacts() {
+    line(2, "Contacts", true);
+    if (entries.empty()) {
+        line(3, "No downloaded contacts");
+        line(4, "Download in Device settings");
+        line(footer, " Q 🏠", true);
+        return;
+    }
+    const size_t top = selected / contactRows * contactRows;
+    for (size_t i = top; i < entries.size() && i < top + contactRows; ++i) {
+        const auto& entry = entries[i];
+        line(firstContactRow + i - top,
+             (entry.favorite ? "★ " : "  ") + std::string(entry.name), i == selected);
+    }
+    line(footer - 1, std::string(entries[selected].number));
+    line(footer, entries.size() > 1 ? "↲ SMS  SPC next  Q 🏠" : "↲ SMS  Q 🏠", true);
 }
 
 void downloadContacts() {
@@ -75,11 +129,12 @@ void receiveContacts(const std::string& body) {
                 c = ' ';
             }
         }
-        if (pending.size() + name.size() + number.size() + 2 > bookLimit) {
+        const bool favorite = row[2].is<bool>() && row[2].as<bool>();
+        if (pending.size() + name.size() + number.size() + 4 > bookLimit) {
             say("Contacts exceed 512 KiB");
             return;
         }
-        pending += number + "\t" + name + "\n";
+        pending += number + "\t" + name + (favorite ? "\t1\n" : "\t0\n");
         ++received;
     }
     if (received < total) {
@@ -91,6 +146,7 @@ void receiveContacts(const std::string& body) {
         return;
     }
     book = std::move(pending);
+    refreshEntries();
     say(std::to_string(received) + " phone numbers saved");
 }
 }

@@ -14,6 +14,8 @@ void device() {
     br();
     act("sms", " 🗩 SMS, 📞 Calls");
     br();
+    act("contacts", " Contacts");
+    br();
     act("modes", " 📳 Modes");
     br();
     act("usb", " 🖬 USB drive");
@@ -42,6 +44,8 @@ void openDeviceApp(const std::string& target) {
         webHome();
     } else if (target == "files") {
         openDocuments();
+    } else if (target == "contacts") {
+        openContacts();
     } else if (target == "sms") {
         callMinimized = false;
         smsPage();

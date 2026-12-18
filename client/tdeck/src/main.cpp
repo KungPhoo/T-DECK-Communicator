@@ -972,6 +972,10 @@ void key(uint32_t c) {
         filesKey(c);
         return;
     }
+    if (view == View::Contacts) {
+        contactsKey(c);
+        return;
+    }
     if (c == 27) {
         stopMusic();
         device();
@@ -1269,6 +1273,8 @@ void draw() {
         drawInfo();
     } else if (view == View::Files) {
         drawFiles();
+    } else if (view == View::Contacts) {
+        drawContacts();
     } else {
         if (view == View::Reader) {
             drawReader();

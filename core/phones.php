@@ -30,6 +30,19 @@ function contact_names(int $user): array {
     }
     return $cache[$user];
 }
+function contact_download_rows(int $user): array {
+    $contacts=[];
+    $sql="SELECT m.title,m.app_data,f.target_id IS NOT NULL AS favorite
+          FROM messages m
+          LEFT JOIN favorites f ON f.user_id=? AND f.target_type='message' AND f.target_id=m.id
+          WHERE m.room_id=? ORDER BY favorite DESC,m.id";
+    foreach(query($sql,[$user,room_for($user,'contacts')]) as $card){
+        foreach(contact_numbers($card) as $phone){
+            $contacts[$phone]??=[(string)$phone,$card['title'],(bool)$card['favorite']];
+        }
+    }
+    return array_values($contacts);
+}
 function sms_sender(array $message): string {
     $raw=trim(preg_replace('/^SMS /','',$message['title']));
     $phone=dial_number($raw);
