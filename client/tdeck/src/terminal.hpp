@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -27,6 +28,7 @@ struct Record {
 struct Control {
     size_t record;
     int row, x, keyX, length;
+    char initial = 0;
 };
 struct Page {
     std::vector<Record> records;
@@ -41,6 +43,12 @@ struct Page {
     int hit(int x, int y) const;
     int shortcut(char key) const;
     char32_t cell(int x, int y) const;
+
+private:
+    void updateShortcuts() const;
+    mutable int shortcutOffset = -1;
+    mutable size_t firstShortcut = 0, visibleShortcuts = 0;
+    mutable std::array<char, sizeof(shortcuts) - 1> visibleKeys { };
 };
 constexpr uint32_t up = 0x110000, down = up + 1, left = up + 2, right = up + 3,
                    ok = up + 4, lock = up + 5, previous = up + 6,
