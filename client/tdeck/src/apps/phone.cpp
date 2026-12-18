@@ -14,7 +14,7 @@ void finishSmsSubmission() {
         return;
     }
     if (hw.modem.lastSentSms() == pendingSubmission) {
-        if (view == View::Sms && !editing && modal.empty() && page.values["number"] == submittedNumber && page.values["body"] == submittedBody) {
+        if (view == View::Sms && !editing && !modal.isShowing() && page.values["number"] == submittedNumber && page.values["body"] == submittedBody) {
             device();
         }
     } else if (hw.modem.smsQueued(pendingSubmission)) {
@@ -115,7 +115,7 @@ firstFile(const char* dir,
     return { };
 }
 void queues() {
-    if (mode != Mode::Normal || !modal.empty() || editing || incomingCall || activeCall || kbdLocked || networkBusy() || !sdOK) {
+    if (mode != Mode::Normal || modal.isShowing() || editing || incomingCall || activeCall || kbdLocked || networkBusy() || !sdOK) {
         return;
     }
     const bool composing = view == View::Sms && (!page.values["number"].empty() || !page.values["body"].empty());

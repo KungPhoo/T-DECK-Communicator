@@ -17,6 +17,8 @@ inline std::string phoneKey(const std::string& number) {
     return key == "+" ? std::string{} : key;
 }
 
+// find name from number
+// book is "\nnumber\tname\n..."
 inline std::string lookupPhone(const std::string& book, const std::string& number) {
     const auto key = phoneKey(number);
     if (!key.empty()) {

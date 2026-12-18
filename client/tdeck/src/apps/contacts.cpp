@@ -7,7 +7,7 @@ namespace client {
 namespace {
 constexpr size_t bookLimit = 512 * 1024;
 constexpr char bookPath[] = "/contacts.tsv";
-std::string book, pending, version;
+std::string book, pending, version; // book ="\nnumber\tname\n..."
 size_t received = 0;
 
 std::string account() {

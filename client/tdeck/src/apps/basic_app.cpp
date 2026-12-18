@@ -74,7 +74,7 @@ static void basicPrompt() {
 }
 
 void serviceBasic(uint32_t now) {
-    if (view != View::Basic || editing || kbdLocked || callVisible() || !modal.empty()) {
+    if (view != View::Basic || editing || kbdLocked || callVisible() || modal.isShowing()) {
         return;
     }
     const uint32_t started = micros();

@@ -36,7 +36,17 @@ extern Keyboard keyboard;
 extern Hardware hw;
 extern Preferences prefs;
 extern disk::Ini settings, translations, documentSettings, documentTranslations;
-extern std::string settingsPath, editTitle, notice, modal, negotiatedSmsRoom, token, ca, outFile;
+extern std::string settingsPath, editTitle, notice, negotiatedSmsRoom, token, ca, outFile;
+
+struct ModalDialog {
+    std::string title;
+    std::function<void()> onYes, onNo;
+    size_t dialogOffset = 0, dialogNext = 0;
+    const int dialogButtonRow = footer - 2;
+    bool isShowing(){return !title.empty();}
+    void close(){title.clear(); onYes={}; onNo={}; dialogOffset = 0, dialogNext = 0;}
+};
+extern ModalDialog modal;
 extern bool dirty, editing, showPasswords, sdOK, autoOpen, kbdLocked;
 extern bool incomingCall, activeCall, callMinimized, charging, btOn;
 extern bool resumePlaylist, notificationPending;

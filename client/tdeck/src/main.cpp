@@ -47,9 +47,9 @@ Job job;
 std::unique_ptr<Request> request;
 std::string token, userId, revision, ca, notice, outFile;
 Text lockedText;
-LockArt loadedArt = LockArt::Normal;
-bool lockedSms = false;
-int64_t nextEventAt = -1;
+LockArt loadedArt                = LockArt::Normal;
+bool lockedSms                   = false;
+int64_t nextEventAt              = -1;
 constexpr char defaultTimezone[] = "CET-1CEST,M3.5.0,M10.5.0/3";
 bool dirty = true, kbdLocked = false, editing = false, showPasswords = false,
      emojiPicker = false, sdOK = false, configured = false;
@@ -80,7 +80,7 @@ std::vector<uint64_t> unreadIds;
 void flashMessage(bool sms) {
     if (sms && kbdLocked && !lockedSms) {
         lockedSms = true;
-        dirty = true;
+        dirty     = true;
     }
     flashAt             = millis();
     flashing            = true;
@@ -89,14 +89,16 @@ void flashMessage(bool sms) {
 int lastMinute = -1;
 int editId = -1, unread = 0, battery = -1;
 uint32_t lastInput = 0, lastPoll = 0, lastStats = 0, lastQueue = 0;
-std::string editTitle, modal, caller, settingsPath             = "/device.ini";
+std::string editTitle, caller, settingsPath = "/device.ini";
 disk::Ini documentSettings, documentTranslations;
 static bool declinedCall = false;
 bool incomingCall = false, activeCall = false, callMinimized = false;
 bool callVisible() { return (incomingCall || activeCall) && !callMinimized; }
-std::function<void()> yes, no;
-size_t dialogOffset = 0, dialogNext = 0;
-const int dialogButtonRow = footer - 2;
+
+
+client::ModalDialog modal;
+
+
 std::vector<std::string> playlist;
 size_t track = 0;
 struct QueuedRequest {
@@ -113,7 +115,7 @@ void clearSession() {
     token.clear();
     unreadIds.clear();
     dirty |= unread != 0;
-    unread = 0;
+    unread      = 0;
     nextEventAt = -1;
     negotiatedSmsRoom.clear();
     userId.clear();
@@ -137,20 +139,18 @@ void say(std::string s) {
 }
 void dialog(std::string title, std::function<void()> confirm,
             std::function<void()> cancel) {
-    dialogOffset = dialogNext = 0;
-    modal                     = std::move(title);
-    yes                       = std::move(confirm);
-    no                        = std::move(cancel);
+    modal.dialogOffset = modal.dialogNext = 0;
+    modal.title                     = std::move(title);
+    modal.onYes                       = std::move(confirm);
+    modal.onNo                        = std::move(cancel);
     dirty                     = true;
 }
 void decide(bool accept) {
     notice.clear();
-    auto cb = accept ? std::move(yes) : std::move(no);
-    yes     = { };
-    no      = { };
-    modal.clear();
-    if (cb) {
-        cb();
+    auto callbk = accept ? std::move(modal.onYes) : std::move(modal.onNo);
+    modal.close();
+    if (callbk) {
+        callbk();
     }
     dirty = true;
 }
@@ -162,9 +162,7 @@ void beginView(View v) {
     view            = v;
     page            = Page { };
     editing = emojiPicker = pickingDateTime = false;
-    modal.clear();
-    yes = { };
-    no  = { };
+    modal.close();
     notice.clear();
     dirty = true;
     keyboard.untoggleAllKeys();
@@ -342,12 +340,12 @@ void startEdit(int id, std::string title, std::string value, bool multi,
         say("Editor limit exceeded");
         return;
     }
-    next.multi = multi;
-    editor     = std::move(next);
-    editId     = id;
-    editTitle  = title;
-    showPasswords     = hide && !enabled("show_passwords");
-    editing    = true;
+    next.multi    = multi;
+    editor        = std::move(next);
+    editId        = id;
+    editTitle     = title;
+    showPasswords = hide && !enabled("show_passwords");
+    editing       = true;
     notice.clear();
     dirty = true;
 }
@@ -572,7 +570,7 @@ void complete() {
             std::string summary   = std::string(operation) + " HTTP " + std::to_string(rep.code);
             say(summary + " - ? details");
             httpDetails = summary + "\n" + (why.empty() ? "No readable server message." : why) + "\nPOST " + r->url;
-            if ((job == Job::Login || job == Job::Page) && modal.empty() && !editing) {
+            if ((job == Job::Login || job == Job::Page) && !modal.isShowing() && !editing) {
                 dialog(httpDetails, { });
             }
         }
@@ -663,7 +661,7 @@ void complete() {
             return;
         }
         nextEventAt = json["next_event_at"].is<int64_t>() ? json["next_event_at"].as<int64_t>() : -1;
-        revision = json["revision"].as<std::string>();
+        revision    = json["revision"].as<std::string>();
         dirty |= (unread == 0) != (json["unread"].size() == 0);
         unread = json["unread"].size();
         std::vector<uint64_t> ids;
@@ -848,11 +846,11 @@ void key(uint32_t c) {
     if (!c) {
         return;
     }
-    if ((c == 'q' || c == 'Q') && view == View::Basic && !editing && !callVisible() && modal.empty()) {
+    if ((c == 'q' || c == 'Q') && view == View::Basic && !editing && !callVisible() && !modal.isShowing()) {
         stopBasic();
         return;
     }
-    if ((c == 'q' || c == 'Q') && ((!editing && !emojiPicker) || callVisible() || !modal.empty())) {
+    if ((c == 'q' || c == 'Q') && ((!editing && !emojiPicker) || callVisible() || modal.isShowing())) {
         home();
         return;
     }
@@ -867,9 +865,9 @@ void key(uint32_t c) {
         }
         return;
     }
-    if (!modal.empty()) {
-        if (c == ' ' && (dialogNext || dialogOffset)) {
-            dialogOffset = dialogNext;
+    if (modal.isShowing()) {
+        if (c == ' ' && (modal.dialogNext || modal.dialogOffset)) {
+            modal.dialogOffset = modal.dialogNext;
             return;
         }
         if (c == ok || c == '\r') {
@@ -877,9 +875,9 @@ void key(uint32_t c) {
         } else if (c == 'n' || c == 'N') {
             decide(false);
         } else if (c == 27) {
-            modal.clear();
-            yes = { };
-            no  = { };
+            modal.close();
+            // yes = { };
+            // no  = { };
         }
         return;
     }
@@ -994,7 +992,7 @@ void touchInput(ui::Input in) {
     dirty = true;
     if (in.kind == ui::Input::Kind::Key) {
         if (in.key == ui::Key::Compose) {
-            if (editing || callVisible() || !modal.empty()) {
+            if (editing || callVisible() || modal.isShowing()) {
                 key(ok);
             } else if (view == View::Reader) {
                 key('\b');
@@ -1005,7 +1003,7 @@ void touchInput(ui::Input in) {
             if (!editing && !emojiPicker) {
                 home();
             }
-        } else if (view == View::Web && !editing && modal.empty() && !callVisible() && !request) {
+        } else if (view == View::Web && !editing && !modal.isShowing() && !callVisible() && !request) {
             for (size_t i = 0; i < page.records.size(); ++i) {
                 if (page.records[i].op == 'a' && page.records[i].args[0] == "op=star") {
                     activate(i);
@@ -1047,9 +1045,9 @@ void drawDialog(const std::string& message, const std::string& buttons) {
     Text text;
     decode(message, text);
     int x = 1, y = 4;
-    size_t offset = callVisible() ? 0 : dialogOffset;
+    size_t offset = callVisible() ? 0 : modal.dialogOffset;
     size_t i      = offset;
-    for (; i < text.size() && y < dialogButtonRow; ++i) {
+    for (; i < text.size() && y < modal.dialogButtonRow; ++i) {
         auto c = text[i];
         if (c == '\n') {
             ++y;
@@ -1063,8 +1061,8 @@ void drawDialog(const std::string& message, const std::string& buttons) {
         }
     }
     if (!callVisible()) {
-        dialogNext = i < text.size() ? i : 0;
-        if (dialogNext || dialogOffset) {
+        modal.dialogNext = i < text.size() ? i : 0;
+        if (modal.dialogNext || modal.dialogOffset) {
             line(footer, scrollFooterText(), true);
         }
     }
@@ -1113,7 +1111,7 @@ const char* barSymbol(int percent) {
 
 // line 0: status bar
 // line 1: notice text
-void drawStatusBar(){
+void drawStatusBar() {
     char clockText[8] { };
     time_t now = time(nullptr);
     struct tm t { };
@@ -1174,7 +1172,7 @@ static Text loadLockArt(const char* path) {
             return readLockScreen([&]() { return file.read(); });
         }
     }
-    return {};
+    return { };
 }
 
 static void refreshLockArt() {
@@ -1215,17 +1213,39 @@ void draw() {
 
     drawStatusBar();
 
-    if (callVisible() || !modal.empty()) {
-        drawDialog(callVisible() && incomingCall ? "Incoming call\n" + caller
-                   : callVisible() && activeCall ? "Call connected\n" + caller
-                                                 : modal,
-                   callVisible() && incomingCall ? "↲ Answer   N Decline"
-                   : callVisible() && activeCall ? "               N End call"
-                   : modal.rfind("Missed call\n", 0) == 0 // TODO never rely on text
-                       ? "↲ Phone    N Dismiss"
-                   : modal.rfind("Save to your SMS room?", 0) == 0
-                       ? "↲ Save     N Delete"
-                       : "↲ Confirm  N Decline");
+    if (callVisible()) {
+        if (incomingCall) {
+            drawDialog("Incoming call\n" + caller, "↲ Answer   N Decline");
+        } else if (activeCall) {
+            drawDialog("Call connected\n" + caller, "           N End call");
+        }
+    } else if (modal.isShowing()) {
+        if (modal.title.rfind("Missed call\n", 0) == 0) { // TODO never rely on text
+            drawDialog(modal.title, "↲ Phone    N Dismiss");
+        } else if (modal.title.rfind("Save to your SMS room?", 0) == 0) {
+            drawDialog(modal.title, "↲ Save     N Delete");
+        } else {
+            if (enabled("confirm_submmit")) {
+                drawDialog(modal.title, "↲ Confirm  N Decline"); // e.g. "Send SMS"
+            } else {
+                if (modal.onYes) {
+                    modal.onYes();
+                }
+            }
+        }
+
+        // drawDialog(
+        //             callVisible() && incomingCall ? "Incoming call\n" + caller
+        //            : callVisible() && activeCall ? "Call connected\n" + caller
+        //                                          : modal,
+        //            callVisible() && incomingCall ? "↲ Answer   N Decline"
+        //            : callVisible() && activeCall ? "           N End call"
+        //            : modal.rfind("Missed call\n", 0) == 0 // TODO never rely on text
+        //                ? "↲ Phone    N Dismiss"
+        //                : modal.rfind("Save to your SMS room?", 0) == 0
+        //                      ? "↲ Save     N Delete"
+        //                      : "↲ Confirm  N Decline" // e.g. "Send SMS"
+        // );
     } else if (pickingDateTime) {
         int row = 2;
         for (const auto& text : dateTimeEditor.rows()) {
@@ -1328,12 +1348,12 @@ void setup() {
             }
         }
         const disk::Ini defaults = {
-            { "device", "timezone", defaultTimezone },
-            { "network",     "poll_seconds__int_0_86400", "15" },
-            {  "device",   "keyboard_seconds__int_0_600", "10" },
-            {  "device", "frontlight_percent__int_0_100", "31" },
-            {  "device",   "keyboard_percent__int_0_100", "31" },
-            {  "device",           "always_80_mhz__bool",  "0" },
+            {  "device",                      "timezone", defaultTimezone },
+            { "network",     "poll_seconds__int_0_86400",            "15" },
+            {  "device",   "keyboard_seconds__int_0_600",            "10" },
+            {  "device", "frontlight_percent__int_0_100",            "31" },
+            {  "device",   "keyboard_percent__int_0_100",            "31" },
+            {  "device",           "always_80_mhz__bool",             "0" },
         };
         for (const auto& option : defaults) {
             if (std::none_of(settings.begin(), settings.end(), [&](const auto& row) { return row.key == option.key; })) {
@@ -1582,7 +1602,7 @@ void loop() {
             refreshInfo();
         }
         bool online = networkReady();
-        if (mode == Mode::Normal && autoOpen && online && !request && configured && !get("username").empty() && time(nullptr) > 1672531200 && view == View::Device && !lastInput && !kbdLocked && modal.empty()) {
+        if (mode == Mode::Normal && autoOpen && online && !request && configured && !get("username").empty() && time(nullptr) > 1672531200 && view == View::Device && !lastInput && !kbdLocked && !modal.isShowing()) {
             webHome();
         }
         if (online != wasOnline) {
@@ -1598,9 +1618,14 @@ void loop() {
         homePollPending = false;
         lastPoll        = now;
         if (revision.empty()) {
-            startRequest(Job::Sync, { { "op", "sync" } });
+            startRequest(Job::Sync, {
+                                        { "op", "sync" }
+            });
         } else {
-            startRequest(Job::Poll, { { "user_id", userId }, { "revision", revision } });
+            startRequest(Job::Poll, {
+                                        {  "user_id",   userId },
+                                        { "revision", revision }
+            });
         }
     }
     serviceBasic(now);
