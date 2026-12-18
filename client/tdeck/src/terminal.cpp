@@ -171,6 +171,7 @@ static Text utf(const std::string& s) {
 void Page::layout() {
     cells.clear();
     controls.clear();
+    shortcutOffset = -1;
     clipped = false;
     int x = 0, y = 0, indent = 0;
     bool group = false;
@@ -416,7 +417,16 @@ void Page::layout() {
                     put(U'▒');
                 }
             }
-            controls.push_back({ i, y, start, keyAt, x - start });
+            // Some menu labels begin with an icon, followed by the name.
+            auto firstLetter = std::find_if(label.begin(), label.end(), [](char32_t c) {
+                return c > U' ' && !(c >= 0x2190 && c <= 0x2bff)
+                       && !(c >= 0x1f000 && c <= 0x1faff) && c != 0xfe0f;
+            });
+            char initial = 0;
+            if (firstLetter != label.end() && *firstLetter <= 127) {
+                initial = static_cast<char>(std::toupper(static_cast<unsigned char>(*firstLetter)));
+            }
+            controls.push_back({ i, y, start, keyAt, x - start, initial });
             break;
         }
         }
@@ -443,16 +453,36 @@ int Page::hit(int x, int y) const {
     }
     return -1;
 }
+void Page::updateShortcuts() const {
+    if (shortcutOffset == offset) {
+        return;
+    }
+    shortcutOffset = offset;
+    auto first = std::lower_bound(controls.begin(), controls.end(), offset,
+                                  [](const Control& c, int row) { return c.row < row; });
+    firstShortcut = first - controls.begin();
+    visibleShortcuts = 0;
+    std::array<bool, sizeof(shortcuts) - 1> used { };
+    size_t fallback = 0;
+    for (auto it = first; it != controls.end() && it->row < offset + height && visibleShortcuts < visibleKeys.size(); ++it) {
+        auto end = shortcuts + used.size();
+        auto preferred = std::find(shortcuts, end, it->initial);
+        size_t slot = preferred - shortcuts;
+        if (preferred == end || used[slot]) {
+            while (used[fallback]) {
+                ++fallback;
+            }
+            slot = fallback;
+        }
+        used[slot] = true;
+        visibleKeys[visibleShortcuts++] = shortcuts[slot];
+    }
+}
 int Page::shortcut(char k) const {
-    size_t n = 0;
-    for (auto& c : controls) {
-        if (c.row >= offset && c.row < offset + height) {
-            if (n == sizeof(shortcuts) - 1) {
-                break;
-            }
-            if (shortcuts[n++] == k) {
-                return c.record;
-            }
+    updateShortcuts();
+    for (size_t n = 0; n < visibleShortcuts; ++n) {
+        if (visibleKeys[n] == k) {
+            return controls[firstShortcut + n].record;
         }
     }
     return -1;
@@ -462,20 +492,21 @@ char32_t Page::cell(int x, int y) const {
     if (index < 0 || size_t(index) >= cells.size()) {
         return ' ';
     }
-    size_t n = 0;
-    for (auto& c : controls) {
-        if (c.row >= offset) {
-            if (c.row > offset + y || n == sizeof(shortcuts) - 1) {
-                break;
-            }
-            char32_t inverse_bit = cells[index] & inverse;
-            if (c.row == offset + y && c.keyX == x) {
-                return inverse_bit | shortcuts[n];
-            }
-            ++n;
+    const auto value = cells[index];
+    if ((value & ~inverse) != U'*' || y < 0 || y >= height) {
+        return value;
+    }
+    updateShortcuts();
+    for (size_t n = 0; n < visibleShortcuts; ++n) {
+        const auto& c = controls[firstShortcut + n];
+        if (c.row > offset + y) {
+            break;
+        }
+        if (c.row == offset + y && c.keyX == x) {
+            return (value & inverse) | visibleKeys[n];
         }
     }
-    return cells[index];
+    return value;
 }
 uint32_t Keyboard::press(unsigned k) {
     if (k == 31 || k == 35) {

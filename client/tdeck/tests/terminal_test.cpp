@@ -24,11 +24,11 @@ int main(int argc, char** argv) {
     assert(p.parse(wire));
     assert(p.values.at("room_id") == "9");
     assert(!p.values.count("flag"));
-    auto index = p.shortcut('P');
+    auto index = p.shortcut('N');
     assert(index >= 0 && p.records[index].op == 'i');
     auto ctrl = p.controls.front();
     assert(p.hit(ctrl.keyX, ctrl.row) == index);
-    assert(p.cell(ctrl.keyX, ctrl.row) == (inverse | 'P'));
+    assert(p.cell(ctrl.keyX, ctrl.row) == (inverse | 'N'));
     p.values["name"] = std::string(200, 'x');
     p.layout();
     assert(p.values["name"].size() == 200);
@@ -52,14 +52,25 @@ int main(int argc, char** argv) {
     assert(p.controls[3].row == p.controls[2].row + 1);
     assert(p.controls[4].row == p.controls[3].row + 1);
     assert(p.controls[5].row == p.controls[4].row + 2);
-    assert(p.shortcut('A') == int(p.controls[1].record));
+    assert(p.shortcut('N') == int(p.controls[1].record));
+    assert(p.parse("a\tfirst\tplans\035n\035a\tsecond\t 📁 Projects\035n\035a\tthird\tQuit\035n\035a\tfourth\t123\035"));
+    const std::string keys = "PAWE";
+    for (size_t i = 0; i < keys.size(); ++i) {
+        const auto& control = p.controls[i];
+        assert(p.shortcut(keys[i]) == int(control.record));
+        assert((p.cell(control.keyX, control.row) & ~inverse) == char32_t(keys[i]));
+    }
+    assert(p.shortcut('Q') == -1);
+    p.offset = 1;
+    assert(p.shortcut('P') == int(p.controls[1].record));
+    assert((p.cell(p.controls[1].keyX, 0) & ~inverse) == U'P');
     wire.clear();
     for (int i = 0; i < 1000; ++i) {
         wire += "a\top=open\tA long action label\035n\035";
     }
     assert(p.parse(wire) && p.clipped && p.cells.size() == width * maxRows);
     p.scroll(1);
-    assert(p.offset == height && p.shortcut('P') > 0);
+    assert(p.offset == height && p.shortcut('A') > 0 && p.shortcut('P') > 0);
     p.scroll(-1);
     assert(!p.offset);
     p.scroll(-1);
