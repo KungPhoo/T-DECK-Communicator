@@ -1225,7 +1225,7 @@ void draw() {
         } else if (modal.title.rfind("Save to your SMS room?", 0) == 0) {
             drawDialog(modal.title, "↲ Save     N Delete");
         } else {
-            if (enabled("confirm_submmit")) {
+            if (enabled("confirm_submit")) {
                 drawDialog(modal.title, "↲ Confirm  N Decline"); // e.g. "Send SMS"
             } else {
                 if (modal.onYes) {
