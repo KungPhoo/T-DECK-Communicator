@@ -1,5 +1,6 @@
 #include "apps.hpp"
 #include "app_runtime.hpp"
+#include "list_navigation.hpp"
 #include "../phone_book.hpp"
 #include <ArduinoJson.h>
 
@@ -11,7 +12,7 @@ std::string book, pending, version;
 size_t received = 0;
 std::vector<PhoneContact> entries;
 size_t selected = 0;
-constexpr size_t firstContactRow = 3;
+constexpr size_t firstContactRow = 4;
 constexpr size_t contactRows = footer - firstContactRow - 1;
 
 std::string account() {
@@ -50,6 +51,13 @@ void openContacts() {
 }
 
 void contactsKey(uint32_t key) {
+    if (key == '$') {
+        showListHelp(false);
+        return;
+    }
+    if (moveListSelection(key, selected, entries.size(), contactRows)) {
+        return;
+    }
     if (key == 27) {
         device();
         return;
@@ -59,18 +67,15 @@ void contactsKey(uint32_t key) {
     }
     if (key == '\r' || key == ok) {
         smsPage(std::string(entries[selected].number));
-    } else if (key == ' ' || key == down) {
-        selected = (selected + 1) % entries.size();
-    } else if (key == previous || key == up) {
-        selected = (selected + entries.size() - 1) % entries.size();
     }
 }
 
 void drawContacts() {
     line(2, "Contacts", true);
+    line(3, "↲,⇦,W,S | $ Help");
     if (entries.empty()) {
-        line(3, "No downloaded contacts");
-        line(4, "Download in Device settings");
+        line(4, "No downloaded contacts");
+        line(5, "Download in Device settings");
         line(footer, " Q 🏠", true);
         return;
     }
@@ -81,7 +86,7 @@ void drawContacts() {
              (entry.favorite ? "★ " : "  ") + std::string(entry.name), i == selected);
     }
     line(footer - 1, std::string(entries[selected].number));
-    line(footer, entries.size() > 1 ? "↲ SMS  SPC next  Q 🏠" : "↲ SMS  Q 🏠", true);
+    line(footer, entries.size() > contactRows ? scrollFooterText() + " | Q 🏠" : " Q 🏠", true);
 }
 
 void downloadContacts() {

@@ -1,5 +1,6 @@
 #include "apps.hpp"
 #include "app_runtime.hpp"
+#include "list_navigation.hpp"
 
 namespace client {
 
@@ -193,6 +194,13 @@ void commitFileEdit() {
 }
 
 void filesKey(uint32_t c) {
+    if (c == '$') {
+        showListHelp(true);
+        return;
+    }
+    if (moveListSelection(c, selected, files.size(), fileRows)) {
+        return;
+    }
     if (c == 27) {
         if (folder != "/") {
             parentFolder();
@@ -206,26 +214,15 @@ void filesKey(uint32_t c) {
         startEdit(-1, "New filename", "", false);
         return;
     }
-    if (c == ' ' || c == previous || c == up || c == down) {
-        if (!files.empty()) {
-            selected = (selected + ((c == ' ' || c == down) ? 1 : files.size() - 1)) % files.size();
-        }
-        return;
-    }
     if (c == 'e' || c == 'E') {
         openFile(true);
         return;
     }
-    if (c == '\r') {
+    if (c == '\r' || c == ok) {
         openFile(false);
         return;
     }
-    if( c == 8){
-        // up dir
-        selected = 0; // ../
-        // openFile(false);
-    }
-    if ((c == 'x' || c=='X') && !files.empty()) {
+    if ((c == 'x' || c == 'X') && !files.empty()) {
         std::string n = files[selected];
         if (n == ".." || n.back() == '/') {
             say("Select a regular file");
@@ -244,13 +241,12 @@ void filesKey(uint32_t c) {
 
 void drawFiles() {
     line(2, folder, true);
-    //       XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
-    line(3, "↲ open|⇦ up|N new|E edit|X del");
+    line(3, "↲,⇦,W,S,N,E,X | $ Help");
     for (size_t i = fileTop(); i < files.size() && i < fileTop() + fileRows;
          ++i) {
         line(4 + i - fileTop(), files[i], i == selected);
     }
-    line(footer, files.size() > 1 ? scrollFooterText() + " | Q 🏠" : " Q 🏠", true);
+    line(footer, files.size() > fileRows ? scrollFooterText() + " | Q 🏠" : " Q 🏠", true);
 }
 
 } // namespace client

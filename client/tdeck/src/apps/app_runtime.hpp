@@ -73,6 +73,7 @@ void act(std::string id, std::string label);
 void field(char op, std::string label, std::string name, std::string value);
 void say(std::string message);
 void dialog(std::string title, std::function<void()> confirm, std::function<void()> cancel = { });
+void showListHelp(bool files);
 void startEdit(int id, std::string title, std::string value, bool multi, bool hide = false);
 void line(int y, const std::string& text, bool inverse = false);
 const std::string& scrollFooterText();

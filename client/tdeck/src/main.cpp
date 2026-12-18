@@ -145,6 +145,15 @@ void dialog(std::string title, std::function<void()> confirm,
     modal.onNo                        = std::move(cancel);
     dirty                     = true;
 }
+void showListHelp(bool files) {
+    std::string shortcuts = "SPC: ⏷ | 🗚SPC: ⏶\n"
+                            "⇦: top\nW: up\nS: down\n↲: view";
+    if (files) {
+        shortcuts += "\nN: new file\nE: edit file\nX: delete file";
+    }
+    shortcuts += "\nQ: home";
+    dialog(std::move(shortcuts), { });
+}
 void decide(bool accept) {
     notice.clear();
     auto callbk = accept ? std::move(modal.onYes) : std::move(modal.onNo);
@@ -1228,28 +1237,11 @@ void draw() {
             drawDialog(modal.title, "↲ Phone    N Dismiss");
         } else if (modal.title.rfind("Save to your SMS room?", 0) == 0) {
             drawDialog(modal.title, "↲ Save     N Delete");
+        } else if (!modal.onYes && !modal.onNo) {
+            drawDialog(modal.title, "↲ Close");
         } else {
-            if (enabled("confirm_submit")) {
-                drawDialog(modal.title, "↲ Confirm  N Decline"); // e.g. "Send SMS"
-            } else {
-                if (modal.onYes) {
-                    modal.onYes();
-                }
-            }
+            drawDialog(modal.title, "↲ Confirm  N Decline");
         }
-
-        // drawDialog(
-        //             callVisible() && incomingCall ? "Incoming call\n" + caller
-        //            : callVisible() && activeCall ? "Call connected\n" + caller
-        //                                          : modal,
-        //            callVisible() && incomingCall ? "↲ Answer   N Decline"
-        //            : callVisible() && activeCall ? "           N End call"
-        //            : modal.rfind("Missed call\n", 0) == 0 // TODO never rely on text
-        //                ? "↲ Phone    N Dismiss"
-        //                : modal.rfind("Save to your SMS room?", 0) == 0
-        //                      ? "↲ Save     N Delete"
-        //                      : "↲ Confirm  N Decline" // e.g. "Send SMS"
-        // );
     } else if (pickingDateTime) {
         int row = 2;
         for (const auto& text : dateTimeEditor.rows()) {

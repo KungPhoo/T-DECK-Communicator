@@ -212,7 +212,7 @@ void queues() {
 
 void phoneAction(const std::string& target, const std::string& title) {
     std::string number = page.values["number"], body = page.values["body"];
-    dialog(title + " " + phoneLabel(number) + "?", [number, body, target]() {
+    auto submit = [number, body, target]() {
         if (target == "dial") {
             stopMusic();
             say(hw.modem.dial(number) ? "Dialing" : "Call unavailable");
@@ -228,7 +228,12 @@ void phoneAction(const std::string& target, const std::string& title) {
                 say("SMS unavailable");
             }
         }
-    });
+    };
+    if (target == "sendSms" && get("confirm_submit") == "0") {
+        submit();
+    } else {
+        dialog(title + " " + phoneLabel(number) + "?", std::move(submit));
+    }
 }
 
 } // namespace client
