@@ -39,6 +39,8 @@ public:
             input += "+CMICGAIN: " + std::to_string(micGain) + "\r\n";
         } else if (command.rfind("AT+CMICGAIN=", 0) == 0) {
             micGain = std::stoi(command.substr(12));
+        } else if (command.rfind("AT+COUTGAIN=", 0) == 0) {
+            speakerGain = std::stoi(command.substr(12));
         } else if (command == "AT+CREG?") {
             input += "+CREG: 0,1\r\n";
         } else if (command == "AT+CPIN?") {
@@ -85,6 +87,7 @@ public:
     bool rejectLed = false, failSubmit = false;
     bool rejectMicGain = false;
     int micGain = 4;
+    int speakerGain = 4;
     unsigned inboxScans = 0;
     uint32_t clock = 0;
     bool dtr = false, shutdownSent = false;
@@ -112,6 +115,7 @@ int main() {
     };
     modem.begin();
     until([&] { return modem.canLendSerial(); });
+    assert(port.speakerGain == 3 && modem.callVolume() == 3 && port.micGain == 1);
     until([&] { return port.ledWrites == "0" && modem.canLendSerial(); });
     assert(modem.netlightReport() == "AT+CNETLIGHT=0 OK");
     modem.setReceiveSink(receive);
@@ -189,7 +193,7 @@ int main() {
     modem.readMicrophoneGain();
     assert(modem.microphoneGainBusy());
     until([&] { return !modem.microphoneGainBusy(); });
-    assert(modem.microphoneGain() == 4);
+    assert(modem.microphoneGain() == 1);
     modem.setMicrophoneGain(2);
     until([&] { return !modem.microphoneGainBusy(); });
     assert(port.micGain == 2 && modem.microphoneGain() == 2);

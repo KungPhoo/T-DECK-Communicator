@@ -94,7 +94,7 @@ disk::Ini documentSettings, documentTranslations;
 static bool declinedCall = false;
 bool incomingCall = false, activeCall = false, callMinimized = false;
 static bool callAudioOpen = false;
-static int callSpeakerLevel = 4;
+static int callSpeakerLevel = A7682EDriver::kDefaultCallVolume;
 bool callVisible() { return (incomingCall || activeCall) && !callMinimized; }
 
 
