@@ -24,7 +24,8 @@ const char* const kInitCommands[] = {
     "AT+CTZU=1", // take the network time
     "AT+CLIP=1", // the caller's number on an incoming call
     "AT+CSDVC=3", // sound through the speaker (1 would be the earpiece)
-    "AT+COUTGAIN=4", // medium volume (0 … 7); the A76XX series has no AT+CLVL
+    "AT+COUTGAIN=3", // kDefaultCallVolume
+    "AT+CMICGAIN=1",
     "AT+COPS=3,0", // the operator's name as text
 };
 constexpr int kInitCommandCount =
@@ -322,7 +323,7 @@ void A7682EDriver::finishJob(bool ok) {
     if (ok) {
       log("Modem: initialised");
       micPending_ = true;
-      if (volume_ != 4) {
+      if (volume_ != kDefaultCallVolume) {
         volumePending_ = true; // the initialisation set the default; the
                                // child's choice comes back
       }
