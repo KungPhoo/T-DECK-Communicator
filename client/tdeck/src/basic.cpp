@@ -1144,6 +1144,14 @@ namespace BASIC {
         machine.stop();
     }
     bool basicDirectMode() { return machine.inputRefs.empty() && machine.pc.line == -2; }
+    bool basicWantsNumber() {
+        return machine.inputValues.size() < machine.inputRefs.size()
+            && !stringName(machine.inputRefs[machine.inputValues.size()].name);
+    }
+    std::string_view basicProgramLine(int number) {
+        auto line = machine.program.find(number);
+        return line == machine.program.end() ? View{} : View(line->second);
+    }
     int basicLastLine() { return machine.program.empty() ? 0 : machine.program.rbegin()->first; }
     const std::string& basicError() { return machine.error; }
     StepResult basicStep() { return pOs ? machine.cycleOnce() : NEED_RESET; }

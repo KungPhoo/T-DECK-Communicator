@@ -109,6 +109,7 @@ void submitBasic() {
     editing = false;
     editor  = Editor { };
     keyboard.untoggleAllKeys();
+    keyboard.altlock = false;
     dirty = true;
 }
 
@@ -121,6 +122,8 @@ void basicEditorKey(uint32_t c) {
         }
     } else if (c == '\r' || c == ok) {
         submitBasic();
+    } else if (c == ' ' && BASIC_TDECK::recallLine(editor)) {
+        firstKey = false;
     } else if (firstKey && c == ' ' && editor.text.empty() && BASIC::basicDirectMode()) {
         firstKey = false;
         int n    = BASIC::basicLastLine() + 10;

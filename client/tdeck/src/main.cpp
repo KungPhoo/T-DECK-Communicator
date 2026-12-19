@@ -1,5 +1,6 @@
 #include "apps/apps.hpp"
 #include "apps/app_runtime.hpp"
+#include "basic.h"
 #include "board.hpp"
 #include "board/PinMap.h"
 #include "music.hpp"
@@ -1615,7 +1616,13 @@ void loop() {
     board::KeyEvent k;
     for (int i = 0; i < 12 && hw.keys.next(k); ++i) {
         if (k.pressed) {
-            key(keyboard.press(k.code));
+            auto inputMode = Keyboard::InputMode::Normal;
+            if (!kbdLocked && view == View::Basic && editing && editId == basicEditId
+                && !callVisible() && !modal.isShowing() && !emojiPicker) {
+                inputMode = BASIC::basicWantsNumber() ? Keyboard::InputMode::BasicNumber
+                                                    : Keyboard::InputMode::Basic;
+            }
+            key(keyboard.press(k.code, inputMode));
         }
     }
     board::cst66xx::Report report;
