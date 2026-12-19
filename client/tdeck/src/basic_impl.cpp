@@ -1,5 +1,7 @@
 #include "basic_impl.h"
-#include "board.hpp"
+#ifdef ARDUINO
+#include <Arduino.h>
+#endif
 
 char32_t BASIC_TDECK::parseNextUtf8(const char*& text) {
     if (!text || !*text) {
@@ -29,8 +31,39 @@ char32_t BASIC_TDECK::parseNextUtf8(const char*& text) {
     }
     return value;
 }
-int BASIC_TDECK::fre() { return ESP.getFreeHeap(); }
+int BASIC_TDECK::fre() {
+#ifdef ARDUINO
+    return ESP.getFreeHeap();
+#else
+    return BASIC_OS::fre();
+#endif
+}
 
+bool BASIC_TDECK::recallLine(term::Editor& editor) {
+    if (!BASIC::basicDirectMode() || editor.text.empty() || editor.cursor != editor.text.size()) {
+        return false;
+    }
+    int number = 0;
+    for (char32_t digit : editor.text) {
+        if (digit < U'0' || digit > U'9') {
+            return false;
+        }
+        number = number * 10 + (digit - U'0');
+        if (number > 63999) {
+            return false;
+        }
+    }
+    const auto source = BASIC::basicProgramLine(number);
+    term::Text line;
+    if (source.empty() || !term::decode(std::string(source), line)
+        || editor.text.size() + 1 + line.size() > 1048576) {
+        return false;
+    }
+    editor.text += U' ';
+    editor.cursor = editor.text.size();
+    editor.text += line;
+    return true;
+}
 
 void BASIC_TDECK::newline() {
     column = 0;

@@ -81,7 +81,7 @@ php tests/render_fixture.php > /tmp/communicator-page.bin
 c++ -std=c++17 -Wall -Wextra -Werror tests/terminal_test.cpp src/terminal.cpp -o /tmp/communicator-terminal
 /tmp/communicator-terminal /tmp/communicator-page.bin
 php tests/receipt_test.php
-c++ -std=c++17 -Wall -Wextra -Werror tests/basic_app_test.cpp src/basic.cpp src/basic_impl.cpp -o /tmp/communicator-basic
+c++ -std=c++17 -Wall -Wextra -Werror tests/basic_app_test.cpp src/basic.cpp src/basic_impl.cpp src/terminal.cpp -o /tmp/communicator-basic
 /tmp/communicator-basic
 c++ -std=c++17 -Wall -Wextra -Werror tests/packet_test.cpp -o /tmp/communicator-packet
 /tmp/communicator-packet

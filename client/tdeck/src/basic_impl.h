@@ -31,6 +31,7 @@ public:
     void writeFile(std::string& filename, const char* textUtf8) override;
 
     void clearScreen();
+    static bool recallLine(term::Editor& editor);
 private:
     std::array<char32_t, term::width * rows> buffer{};
     std::array<char32_t*, rows> lines;

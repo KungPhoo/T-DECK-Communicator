@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <string_view>
 
 // derive from this, then implement the IO functions
 class BASIC_OS {
@@ -40,5 +41,7 @@ StepResult basicStep();
 void basicStop();
 const std::string& basicError();
 bool basicDirectMode();
+bool basicWantsNumber();
+std::string_view basicProgramLine(int number);
 int basicLastLine();
 };
