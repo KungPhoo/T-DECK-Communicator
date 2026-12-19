@@ -93,6 +93,8 @@ std::string editTitle, caller, settingsPath = "/device.ini";
 disk::Ini documentSettings, documentTranslations;
 static bool declinedCall = false;
 bool incomingCall = false, activeCall = false, callMinimized = false;
+static bool callAudioOpen = false;
+static int callSpeakerLevel = 4;
 bool callVisible() { return (incomingCall || activeCall) && !callMinimized; }
 
 
@@ -276,9 +278,9 @@ void applySettings() {
     hw.io.set(board::leg::kGnssPower, (radiosAllowed() && enabled("gps")));
     hw.io.set(board::leg::kMotionRail, enabled("gyroscope"));
     configureBluetooth(!radiosPaused && radiosAllowed() && enabled("bluetooth"));
-    hw.transport.muteCalls(quiet() || enabled("mute"));
+    hw.transport.muteCalls(quiet() || enabled("mute") || callSpeakerLevel == 0);
     hw.modem.setMicrophone(enabled("microphone"));
-    hw.modem.setCallVolume((quiet() || enabled("mute")) ? 0 : 4);
+    hw.modem.setCallVolume((quiet() || enabled("mute")) ? 0 : callSpeakerLevel);
 }
 void stopMusic() {
     if (music.decoder) {
@@ -783,6 +785,7 @@ void home() {
         request->detached = true;
     }
     callMinimized = incomingCall || activeCall;
+    callAudioOpen = false;
     device();
 }
 bool frontlightOn(uint32_t now) {
@@ -864,6 +867,40 @@ void key(uint32_t c) {
         return;
     }
     if (callVisible()) {
+        if (activeCall && (c == 'a' || c == 'A')) {
+            callAudioOpen = !callAudioOpen;
+            if (callAudioOpen) {
+                hw.modem.readMicrophoneGain();
+            }
+            return;
+        }
+        if (activeCall && callAudioOpen) {
+            if (c == ok || c == '\r' || c == 8 || c == 27) {
+                callAudioOpen = false;
+                return;
+            }
+            if (c == 'w' || c == 'W' || c == 's' || c == 'S') {
+                const int step = (c == 'w' || c == 'W') ? 1 : -1;
+                callSpeakerLevel = std::clamp(callSpeakerLevel + step, 0, 7);
+                if (!quiet() && !enabled("mute")) {
+                    hw.modem.setCallVolume(callSpeakerLevel);
+                    hw.transport.muteCalls(callSpeakerLevel == 0);
+                }
+                return;
+            }
+            if (c == 'e' || c == 'E' || c == 'd' || c == 'D') {
+                const int gain = hw.modem.microphoneGain();
+                if (gain >= 0) {
+                    const int step = (c == 'e' || c == 'E') ? 1 : -1;
+                    hw.modem.setMicrophoneGain(std::clamp(gain + step, 0, 7));
+                }
+                return;
+            }
+            if (c == 'm' || c == 'M') {
+                hw.modem.setMicrophone(!hw.modem.microphoneEnabled());
+                return;
+            }
+        }
         if (incomingCall && (c == ok || c == '\r')) {
             stopRing();
             hw.modem.answer();
@@ -964,8 +1001,8 @@ void key(uint32_t c) {
         }
         stopMusic();
         notificationPending = resumePlaylist = false;
-        hw.transport.muteCalls(quiet() || enabled("mute"));
-        hw.modem.setCallVolume((quiet() || enabled("mute")) ? 0 : 4);
+        hw.transport.muteCalls(quiet() || enabled("mute") || callSpeakerLevel == 0);
+        hw.modem.setCallVolume((quiet() || enabled("mute")) ? 0 : callSpeakerLevel);
         disk::save("/device.ini", disk::serialize(settings));
         return;
     }
@@ -1230,7 +1267,19 @@ void draw() {
         if (incomingCall) {
             drawDialog("Incoming call\n" + caller, "↲ Answer   N Decline");
         } else if (activeCall) {
-            drawDialog("Call connected\n" + caller, "           N End call");
+            if (callAudioOpen) {
+                const int gain = hw.modem.microphoneGain();
+                const std::string micGain = hw.modem.microphoneGainBusy() ? "Waiting..."
+                                            : gain < 0                   ? "Unavailable"
+                                                                       : std::to_string(gain) + "/7";
+                const auto speaker = (quiet() || enabled("mute")) ? std::string("Muted by mode")
+                                                                  : std::to_string(callSpeakerLevel) + "/7";
+                drawDialog("Call audio\n\nSpeaker " + speaker + "  W/S\nMic gain " + micGain
+                               + "  E/D\nMic " + (hw.modem.microphoneEnabled() ? "On" : "Muted") + "  M",
+                           "↲ Back   N End call");
+            } else {
+                drawDialog("Call connected\n" + caller, "A Audio  N End call");
+            }
         }
     } else if (modal.isShowing()) {
         if (modal.title.rfind("Missed call\n", 0) == 0) { // TODO never rely on text
@@ -1477,7 +1526,11 @@ void loop() {
             hw.modem.wakeForRing();
         }
         hw.modem.setNotificationLed(unread != 0);
+        const bool gainBusy = hw.modem.microphoneGainBusy();
         hw.modem.poll();
+        if (callAudioOpen && gainBusy != hw.modem.microphoneGainBusy()) {
+            dirty = true;
+        }
         // USB CDC may be opened after the modem has already answered.
         static std::string printedLedReport;
         if (!Serial) {
@@ -1498,6 +1551,12 @@ void loop() {
     dispatchRequest();
     CallEvent event;
     while (hw.modem.pollCallEvent(event)) {
+        if (event.type != CallEventType::Connected) {
+            callAudioOpen = false;
+            if (activeCall && hw.modem.microphoneEnabled() != enabled("microphone")) {
+                hw.modem.setMicrophone(enabled("microphone"));
+            }
+        }
         if (event.type == CallEventType::Incoming || (!incomingCall && !activeCall) || (event.type != CallEventType::Incoming && event.type != CallEventType::Connected)) {
             callMinimized = false;
         }
