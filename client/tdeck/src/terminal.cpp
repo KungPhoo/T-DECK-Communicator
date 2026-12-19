@@ -508,7 +508,14 @@ char32_t Page::cell(int x, int y) const {
     }
     return value;
 }
-uint32_t Keyboard::press(unsigned k) {
+uint32_t Keyboard::press(unsigned k, InputMode mode) {
+    if (k == 21 && mode != InputMode::Normal) {
+        const uint32_t enter = sym ? ok : '\r';
+        untoggleAllKeys();
+        altlock = false;
+        return enter;
+    }
+    const bool numberLayer = alt != (mode == InputMode::BasicNumber);
     if (k == 31 || k == 35) {
         shift = !shift;
         return 0;
@@ -527,7 +534,7 @@ uint32_t Keyboard::press(unsigned k) {
         sym = false;
     } else if (k == 32) {
         sym = !sym;
-    } else if (k == 34 && !alt) {
+    } else if (k == 34 && !numberLayer) {
         mic = !mic;
         return 0;
     }
@@ -574,14 +581,14 @@ uint32_t Keyboard::press(unsigned k) {
           : c == 's' ? down
           : c == 'd' ? right
                      : 0;
-    } else if (alt && shift) {
+    } else if (numberLayer && shift) {
         static constexpr char32_t table[] = {
             0, U'§', '&', '|', 0, ']', '[', U'³', U'²', 0,
             U'°', 0, '`', U'´', U'✓', '%', '\\', 0, 0, '~',
             U'^', 0, 0, 0, U'✗', '}', '{', U'=', '>', '<'
         };
         c = k < sizeof(table) / sizeof(table[0]) ? table[k] : 0;
-    } else if (alt) {
+    } else if (numberLayer) {
         c = k == 33           ? ' '
           : k == 34           ? '0'
           : k == 22           ? mute
