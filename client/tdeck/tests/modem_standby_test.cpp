@@ -28,7 +28,18 @@ public:
                 return;
             }
         }
-        if (command == "AT+CREG?") {
+        if (command == "ATA") {
+            input += "VOICE CALL: BEGIN\r\n";
+        } else if (command == "AT+CMICGAIN?") {
+            if (rejectMicGain) {
+                input += "ERROR\r\n";
+                command.clear();
+                return;
+            }
+            input += "+CMICGAIN: " + std::to_string(micGain) + "\r\n";
+        } else if (command.rfind("AT+CMICGAIN=", 0) == 0) {
+            micGain = std::stoi(command.substr(12));
+        } else if (command == "AT+CREG?") {
             input += "+CREG: 0,1\r\n";
         } else if (command == "AT+CPIN?") {
             input += "+CPIN: READY\r\n";
@@ -72,6 +83,8 @@ public:
     std::string command, input;
     std::string ledWrites;
     bool rejectLed = false, failSubmit = false;
+    bool rejectMicGain = false;
+    int micGain = 4;
     unsigned inboxScans = 0;
     uint32_t clock = 0;
     bool dtr = false, shutdownSent = false;
@@ -168,6 +181,26 @@ int main() {
     until([&] { return modem.canLendSerial(); });
     assert(modem.pollCallEvent(event) && event.type == CallEventType::Missed && event.phone == "+4912345");
     assert(!modem.pollCallEvent(event));
+
+    port.input += "RING\r\n+CLIP: \"+4912345\",145\r\n";
+    until([&] { return modem.state() == ModemState::RingingIn; });
+    assert(modem.answer());
+    until([&] { return modem.state() == ModemState::InCall; });
+    modem.readMicrophoneGain();
+    assert(modem.microphoneGainBusy());
+    until([&] { return !modem.microphoneGainBusy(); });
+    assert(modem.microphoneGain() == 4);
+    modem.setMicrophoneGain(2);
+    until([&] { return !modem.microphoneGainBusy(); });
+    assert(port.micGain == 2 && modem.microphoneGain() == 2);
+    port.rejectMicGain = true;
+    modem.readMicrophoneGain();
+    until([&] { return !modem.microphoneGainBusy(); });
+    assert(modem.microphoneGain() == -1);
+    modem.setMicrophoneGain(3);
+    assert(!modem.microphoneGainBusy() && port.micGain == 2);
+    port.input += "NO CARRIER\r\n";
+    until([&] { return modem.canLendSerial(); });
     sleep();
     modem.shutdown();
     until([&] { return port.shutdownSent; });

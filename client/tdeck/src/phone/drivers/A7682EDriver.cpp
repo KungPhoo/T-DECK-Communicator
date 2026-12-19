@@ -224,6 +224,8 @@ void A7682EDriver::onRestart() {
   chupPending_ = 0;
   diagPending_ = false;
   clccPoll_.clear();
+  micGainPending_ = false;
+  micGain_ = -1;
   // A message that was being sent may or may not have gone out: it is not sent
   // again (a duplicate emergency message is better than none, but a second copy
   // of every message after every restart is not), and the application is told.
@@ -556,6 +558,12 @@ void A7682EDriver::finishJob(bool ok) {
   case Job::Volume:
   case Job::Microphone:
   case Job::None:
+    break;
+  case Job::MicGain:
+    micGain_ = ok ? micGainReply_ : -1;
+    if (micGain_ < 0) {
+      log("Call: microphone gain unavailable");
+    }
     break;
   }
 }
@@ -1079,6 +1087,28 @@ void A7682EDriver::step(const char *line, at::LineType type) {
       send(buf);
       expect(config_.commandTimeoutMs);
       return;
+    }
+    if (answered) {
+      finishJob(type == at::LineType::Ok);
+    }
+    return;
+  case Job::MicGain:
+    if (!line) {
+      micGainReply_ = micGainRequested_;
+      if (micGainRequested_ < 0) {
+        send("AT+CMICGAIN?");
+      } else {
+        snprintf(buf, sizeof(buf), "AT+CMICGAIN=%d", micGainRequested_);
+        send(buf);
+      }
+      expect(config_.commandTimeoutMs);
+      return;
+    }
+    if (micGainRequested_ < 0 && strncmp(line, "+CMICGAIN:", 10) == 0) {
+      int value;
+      if (sscanf(line + 10, "%d", &value) == 1 && value >= 0 && value <= 7) {
+        micGainReply_ = value;
+      }
     }
     if (answered) {
       finishJob(type == at::LineType::Ok);
@@ -1653,6 +1683,13 @@ void A7682EDriver::pickNextJob() {
     startJob(Job::Volume);
     return;
   }
+  if (micGainPending_) {
+    micGainPending_ = false;
+    if (state_ == ModemState::InCall) {
+      startJob(Job::MicGain);
+      return;
+    }
+  }
   if (dialPending_ && state_ == ModemState::Dialing) {
     dialPending_ = false;
     startJob(Job::Dial);
@@ -2041,6 +2078,21 @@ bool A7682EDriver::setCallVolume(int level) {
   return true;
 }
 
+void A7682EDriver::readMicrophoneGain() {
+  if (state_ == ModemState::InCall && !microphoneGainBusy()) {
+    micGainRequested_ = -1;
+    micGainPending_ = true;
+  }
+}
+
+void A7682EDriver::setMicrophoneGain(int level) {
+  if (state_ == ModemState::InCall && !microphoneGainBusy() && micGain_ >= 0 &&
+      level >= 0 && level <= 7 && level != micGain_) {
+    micGainRequested_ = level;
+    micGainPending_ = true;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Messages
 // ---------------------------------------------------------------------------
@@ -2233,7 +2285,7 @@ bool A7682EDriver::pollQueryResult(std::string &out) {
 
 bool A7682EDriver::wantsSomething() const {
   return chupPending_ > 0 || diagPending_ || answerPending_ || micPending_ ||
-         volumePending_ || dialPending_ || !outbox_.empty() || queryPending_ ||
+         volumePending_ || micGainPending_ || dialPending_ || !outbox_.empty() || queryPending_ ||
          drainInboxPending_ || !cmtiPending_.empty();
 }
 

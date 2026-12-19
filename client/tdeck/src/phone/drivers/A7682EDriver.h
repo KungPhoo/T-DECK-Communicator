@@ -212,6 +212,13 @@ public:
   }
   bool setCallVolume(int level) override;
   int callVolume() const override { return volume_; }
+  bool microphoneEnabled() const { return micEnabled_; }
+  void readMicrophoneGain();
+  void setMicrophoneGain(int level);
+  int microphoneGain() const { return micGain_; }
+  bool microphoneGainBusy() const {
+    return micGainPending_ || job_ == Job::MicGain;
+  }
 
   // The driver's own log lines (English, technical, no PIN and no number),
   // oldest first, each once. The host writes them through its log, which
@@ -240,6 +247,7 @@ private:
     CallDiag,
     Volume,
     Microphone,
+    MicGain,
     SendSms,
     ReadSms,
     DrainInbox,
@@ -378,6 +386,8 @@ private:
   int chupPending_ =
       0; // AT+CHUP still to be sent, however the call ended for the application
   bool micEnabled_ = true, micPending_ = false;
+  bool micGainPending_ = false;
+  int micGain_ = -1, micGainRequested_ = -1, micGainReply_ = -1;
   bool volumePending_ = false;
   int volume_ = 4; // as the initialisation sets it (AT+COUTGAIN=4)
   at::Deadline clccPoll_;
