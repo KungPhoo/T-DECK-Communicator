@@ -34,6 +34,7 @@
 
 class A7682EDriver : public Modem {
 public:
+  static constexpr int kDefaultCallVolume = 3;
   struct Config {
     // The APN of PDP context 1. Empty: the modem's own contexts are left alone
     // (nothing is written, the radio is not cycled) and the log says so once
@@ -389,7 +390,7 @@ private:
   bool micGainPending_ = false;
   int micGain_ = -1, micGainRequested_ = -1, micGainReply_ = -1;
   bool volumePending_ = false;
-  int volume_ = 4; // as the initialisation sets it (AT+COUTGAIN=4)
+  int volume_ = kDefaultCallVolume;
   at::Deadline clccPoll_;
   int clccState_ = -1; // the state of the call in the last AT+CLCC, -1 when it
                        // was not listed
