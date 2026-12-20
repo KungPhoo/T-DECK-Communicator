@@ -6,17 +6,23 @@
 namespace client {
 
 static Reader reader;
+static bool returnHome = false;
 
-void openReader(const std::string& path) {
-    if (!reader.open(path)) {
-        say("Cannot read UTF-8 text or save position");
+void openReader(const std::string& path, bool fromHome) {
+    if (!reader.open(path, !fromHome)) {
+        say(fromHome ? "Cannot read /help.txt on SD" : "Cannot read UTF-8 text or save position");
         return;
     }
+    returnHome = fromHome;
     beginView(View::Reader);
 }
 
 void readerKey(uint32_t c) {
     if (c == '\b' || c == 27) {
+        if (returnHome) {
+            device();
+            return;
+        }
         filesPage();
         selectFile(reader.path);
         return;
@@ -35,7 +41,8 @@ void drawReader() {
 }
 
 std::string readerFooter() {
-    return reader.next || !reader.history.empty() ? "⇦ Files | SPC ⏷ 🗚SPC ⏶ | Q 🏠" : "⇦ Files | Q 🏠";
+    const std::string back = returnHome ? "⇦ Home" : "⇦ Files";
+    return back + (reader.next || !reader.history.empty() ? " | SPC ⏷ 🗚SPC ⏶ | Q 🏠" : " | Q 🏠");
 }
 
 } // namespace client
