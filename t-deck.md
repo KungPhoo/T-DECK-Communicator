@@ -69,11 +69,7 @@ The general keyboard navigation for apps is:
 
 
 #### Touchscreen
-Touching the area of an input field opens the popup dialog editor.
-
-Touching the border sides of the screen scrolls up and down.
-
-The bottom area shows 3 symbols: heart, message, send. These are used to
+The bottom area shows 3 symbols: heart, balloon, compose. These are used to
 - toggle the favorite state of the currently displayed page
 - go to the home screen
 - Start the SMS app
@@ -198,50 +194,10 @@ Trim texts longer than 1024*1024 characters (4 MB RAM).
 - Touchscreen can set the cursor position
 - For single-line text input, use the same input but refuse vertical movement
 
-Example editor structure:
-```C++
-    std::u32string document;
-    std::vector<size_t> lineStarts;
-    size_t cursor = 0;
-```
-
-### Example Screen
-
-Here's the basic idea of how the screen layout might look. The title bar
-is static.
-
-Instead of the ⛾, the real device shows inverted navigation characters.
-```
-⛾🏠       12:05 📱☑▅ ♪☒▇ 📶☑▃ 🔋🔌▆
-▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-⛾☆Add to favourites
-
-╒■NEW APPOINTMENT■■■■■■■■■■■■╕
-│Title: ⛾▒Meet Alice▒▒▒▒▒▒▒▒▒│
-│Date: ⛾▒2026-12-06▒▒▒▒▒▒▒▒▒▒│
-│Time: ⛾▒15:30▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒│
-│[⛾Add Event]                │
-└────────────────────────────┘
-
-╒■APPOINTMENTS■■■■■■■■■■■■■■■╕
-│⛾•2026-11-15 12:00          │
-│  Call Mom                  │
-│⛾•2026-12-06 13:00          │
-│  End Work                  │
-└────────────────────────────┘
-
-╒■TEST CONVERSATION■■■■■■■■■■╕
-│⛾•And again                 │
-│⛾•Try again                 │
-│⛾•Did work                  │
-│⛾•Initial test              │
-└────────────────────────────┘
-```
 
 ## Native Events
 Native events can be triggered with the `tel:`
 or `sms:` protocol instead of `https:`.
-
 
 ### Phone calls
 A phone call shows a modal dialog with two buttons: "Accept", "Deny".
@@ -275,7 +231,6 @@ timestamp=1796059800
 [body]
 Hello, how are you?
 ```
-
 
 ## Native Apps
 
@@ -319,52 +274,25 @@ The input type can be omitted for translations.
 
 The default UI elements are used for displaying and editing.
 
-#### Settings to Set
-- Toggle Wifi
-- Toggle Cellular
-- Toggle Bluetooth
-- Toggle LoRa
-- Toggle GPS
-- Toggle Gyroscope
-- Backlight duration after an interaction
-- Toggle Microphone
-- Mute/Unmute
-- Confirm before submit
-- Communicator status polling interval [sec]
-
-
 ### Modes
-- Normal (as in settings)
-- Bedtime mode (disable all networks)
-- Do not disturb (mute call and SMS. Don't poll communicator)
-
+Toggle different modes like bedtime or mute.
 
 ### File Browser
 A very simple file browser. Starting directory is `documents` on the SD card.
-- Space bar advances the selection by one file
-- Shift-Space goes backwards
-- Enter opens the file with the default app
-- Backspace will delete after a confirmation message box
-- `N` will create a new text file. A popup window asks for the filename
-- `E` will edit text files using the text-area input
+The $ key is used to show a help for all key commands.
 
-### Music Player
-The player should be able to play WAV and MP3 files. When a playback finished,
-the next file in in the filesystem should be played. Never leave the
-`documents` folder, though.
-Files are sorted in alphabetical order.
+Selecting different files opens them in various ways.
 
-### Text Reader
+#### Text Reader
 A simple text file reader for large files.
 All files considered UTF-8. The BOM is optional, but if it's present and
 differs from UTF-8, refuse to open the file.
 
 The text is simply rendered in a text area.
 
-`ESC` key combination of the `Send` touch panel returns to the home screen.
 The current byte offset is stored in a cache file, so next time the file
 opens at the same viewing position.
-Only read the visible part of the file into ram.
+Only reads the visible part of the file into ram.
 
 ### USB drive
 Shares the entire SD card, including settings and credentials, as a writable
