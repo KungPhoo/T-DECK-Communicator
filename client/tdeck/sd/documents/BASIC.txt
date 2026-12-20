@@ -1,7 +1,6 @@
-BASIC COMMAND REFERENCE
-Space / Shift+Space: page
-Q: return to Home
-AT READY.
+-* BASIC REFERENCE *-
+==EDITOR==
+AT "READY."...
 PRINT 2+3 runs immediately.
 10 PRINT "Hello" stores line
 10. Enter 10 alone to erase.
@@ -14,8 +13,8 @@ RUN or RUN 20 starts it.
 Q breaks. CONT resumes.
 NEW erases the program.
 QUIT returns Home.
-VARIABLES AND OUTPUT
 
+==VARIABLES AND OUTPUT==
 LET A=3 or A=3
 N$="Ada" stores text.
 PRINT A;N$ prints both.
@@ -24,30 +23,40 @@ A trailing ; keeps the line.
 A comma moves to a tab stop.
 TAB(12) sets a print column.
 SPC(3) prints three spaces.
+
 INPUT "Name";N$ prompts.
 INPUT X asks for a number.
 Use Alt for E in 1E-3.
 Enter submits the input.
+
 REM starts a comment.
+
 : separates statements.
-LOOPS, BRANCHES AND DATA
+
+==LOOPS, BRANCHES, DATA==
 10 FOR I=1 TO 5 STEP 2
 20 PRINT I
 30 NEXT I
+
 IF A>0 THEN GOTO 80
+
 GOSUB 100 calls a subroutine.
 RETURN goes back.
+
 ON A GOTO 10,20,30 selects
 a target by index, from 1.
 ON A GOSUB works the same.
-STOP pauses. END ends a run.
+
+STOP pauses.
+END ends a run.
+
 DIM A(10) allows A(0)..A(10).
 DATA 2,4,6 supplies values.
 READ X,Y takes the next two.
 RESTORE rewinds. CLR resets
 variables and arrays.
-PROGRAM AND DATA FILES
 
+==PROGRAM AND DATA FILES==
 SAVE "demo.bas" saves code.
 LOAD "demo.bas" replaces it.
 Relative names: /documents.
@@ -56,25 +65,28 @@ A leading / uses the SD root.
 OPEN 1,"out.txt,W"
 PRINT #1,"hello"
 CLOSE 1
+
 CLOSE writes the output.
+
 OPEN 1,"out.txt,R"
 INPUT #1,A$ reads a field.
 GET #1,C$ reads a char.
 CLOSE 1 releases the channel.
-ST (STATUS): 0 OK, 64 EOF.
-EXPRESSIONS AND FUNCTIONS
+ST/STATUS: 0 OK, 64 EOF.
 
+==EXPRESSIONS AND FUNCTIONS==
 + - * / ^ and parentheses
 = <> < > <= >= compare.
 AND OR NOT work on integers.
 + joins two strings.
 Math: ABS INT SGN SQR RND
-SIN COS TAN ATN LOG EXP
+  SIN COS TAN ATN LOG EXP
 Text: LEN ASC VAL STR$ CHR$
-LEFT$(A$,2), RIGHT$(A$,2)
-MID$(A$,2,3) starts at 2.
+  LEFT$(A$,2), RIGHT$(A$,2)
+  MID$(A$,2,3) starts at 2.
 ASC/CHR$ use Unicode values.
 DEF FN F(X)=X*X
 PRINT FN F(3) prints 9.
-TI gives 60 Hz ticks.
-TI$ gives elapsed HHMMSS.
+TI/TIME gives 60 Hz ticks.
+TI$/TIME$ gives elapsed
+HHMMSS.
