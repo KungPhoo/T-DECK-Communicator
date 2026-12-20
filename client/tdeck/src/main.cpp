@@ -1050,7 +1050,7 @@ void touchInput(ui::Input in) {
             } else if (!request) {
                 smsPage();
             }
-        } else if (in.key == ui::Key::Inbox) {
+        } else if (in.key == ui::Key::Balloon) {
             if (!editing && !emojiPicker) {
                 home();
             }

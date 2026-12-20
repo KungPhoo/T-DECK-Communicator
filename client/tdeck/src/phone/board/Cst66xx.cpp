@@ -152,7 +152,7 @@ bool TouchDecoder::decode(const cst66xx::Report &r, ui::Input &out) {
       return false;
     }
     static const ui::Key keys[cst66xx::kKeyCount] = {
-        ui::Key::Home, ui::Key::Inbox, ui::Key::Compose};
+        ui::Key::Heart, ui::Key::Balloon, ui::Key::Compose};
     out = ui::Input::pressed(keys[r.keyId]);
     return true; // a key is no touch of the screen
   }

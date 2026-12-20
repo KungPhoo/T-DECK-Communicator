@@ -27,8 +27,9 @@ enum class Key : uint8_t {
   Down,
   Select,
   Back,
-  Home,
-  Inbox,
+  // touch-panel
+  Heart,
+  Balloon,
   Compose,
 };
 
@@ -60,9 +61,9 @@ struct Input {
   }
 
   bool isKey(Key k) const { return kind == Kind::Key && key == k; }
-  bool isHardwareKey() const {
+  bool isTouchpadKey() const {
     return kind == Kind::Key &&
-           (key == Key::Home || key == Key::Inbox || key == Key::Compose);
+           (key == Key::Heart || key == Key::Balloon || key == Key::Compose);
   }
 };
 

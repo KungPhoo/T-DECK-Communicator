@@ -53,14 +53,13 @@ You can also export the root at the top of your browser's verified certification
 | ↲ / N in a dialog | Confirm / decline. For a received SMS, the displayed choices are Save / Delete. |
 
 
-
 ### Text Editor
 | ⎈ ⇦ | Cancel the editor or dialog, leave a web page for the device menu, or move up a directory |
 | ⎈ ↲ / right touch key | Commit an edit |
 | ⎈ W/A/S/D | Move the editor cursor |
-| 🗚 ⇦| Insert a spacee |
-|  🗚 ↲ | Insert a line above |
-| ⎇ ⎈ | Pick a special character |
+| 🗚 ⇦       | Insert a spacee |
+| 🗚 ↲       | Insert a line above |
+| ⎇ ⎈       | Pick a special character |
 
 The screen has 8-pixel top and bottom margins. Each BA67 glyph is drawn at 8 × 16 pixels, giving 30 columns and 19 rows. One row below the status bar is reserved for messages. The footer shows Space scroll only on pages that extend beyond the viewport. The status shows local time, Wi-Fi and cellular signal levels, battery percentage and charging, lock and modifier state. The buffer holds up to 768 rows and marks layout truncation. Missing glyphs use a question mark. The supplied BA67 file contains eight bitmap bytes per code point (one byte per row, most significant pixel first). Its 1,040,376 bytes cover offsets for U+0000 through U+1FBFE. The first 256 glyphs are compiled into the firmware. Extended glyphs are read at byte offset `codepoint * 8` and cached; out-of-range points use the built-in question mark. Blank entries in the supplied font remain blank.
 
