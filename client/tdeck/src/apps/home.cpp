@@ -16,11 +16,11 @@ void device() {
     br();
     act("basic", " 🖳 BASIC");
     br();
-    act("sms", " 🗩 SMS, 📞 Calls");
+    act("sms", " 🗩 SMS 📞 Call");
     br();
     act("usb", " 🖬 USB drive");
     br();
-    act("settings", " 🔧 Device Settings");
+    act("settings", " 🔧 Options");
     br();
     act("info", " 📊 Info");
     br();
