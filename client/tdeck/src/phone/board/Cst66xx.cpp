@@ -26,9 +26,9 @@ Report parseReport(const uint8_t *buf, size_t len) {
   const unsigned messages = (unsigned)r.fingers + (unsigned)r.keys;
   // The sum covers all messages, and nine bytes hold exactly one. With more the
   // rest is missing, so it stays unconfirmed and the caller decides.
-  if (messages == 1) {
+  if (messages <= 1) {
     r.checksumOk =
-        checksum(&buf[4], 5) == (uint16_t)(buf[0] | ((uint16_t)buf[1] << 8));
+        checksum(&buf[4], messages * 5) == (uint16_t)(buf[0] | ((uint16_t)buf[1] << 8));
   }
   if (r.kind != 0xFF || messages == 0) {
     return r;
@@ -139,8 +139,11 @@ void TouchDecoder::reset() {
 }
 
 bool TouchDecoder::decode(const cst66xx::Report &r, ui::Input &out) {
+  if (!r.checksumOk || r.kind != 0xFF) {
+    return false;
+  }
   if (r.hasKey) {
-    if (!r.checksumOk || r.keyId >= cst66xx::kKeyCount) {
+    if (r.keyId >= cst66xx::kKeyCount) {
       return false;
     }
     const bool edge = r.keyPressed && !keyDown_[r.keyId];
@@ -153,26 +156,16 @@ bool TouchDecoder::decode(const cst66xx::Report &r, ui::Input &out) {
     out = ui::Input::pressed(keys[r.keyId]);
     return true; // a key is no touch of the screen
   }
-  const bool down = r.hasPosition && r.down;
-  const bool landed = down && !fingerDown_;
-  fingerDown_ = down;
-  if (!landed) {
+  if ((!r.fingers && !r.keys) || (r.hasPosition && !r.down)) {
+    fingerDown_ = false;
     return false;
   }
-  int x = r.x, y = r.y;
-  if (x < 0) {
-    x = 0;
+  if (!r.hasPosition || fingerDown_ || r.x < 0 || r.x >= ui::kScreenWidth
+      || r.y < 0 || r.y >= ui::kScreenHeight) {
+    return false;
   }
-  if (x >= ui::kScreenWidth) {
-    x = ui::kScreenWidth - 1;
-  }
-  if (y < 0) {
-    y = 0;
-  }
-  if (y >= ui::kScreenHeight) {
-    y = ui::kScreenHeight - 1;
-  }
-  out = ui::Input::touch(x, y);
+  fingerDown_ = true;
+  out = ui::Input::touch(r.x, r.y);
   return true;
 }
 
