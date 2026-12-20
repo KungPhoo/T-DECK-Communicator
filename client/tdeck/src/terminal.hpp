@@ -13,6 +13,13 @@ constexpr int width = 30, height = 16, maxRows = 768;
 constexpr char32_t inverse = 0x80000000u;
 constexpr int margin = 8, cellHeight = 16, footer = height + 2;
 
+struct ViewTextSize {
+    bool large = false;
+    constexpr int scale() const { return large ? 2 : 1; }
+    constexpr int columns() const { return width / scale(); }
+    constexpr int rows() const { return height / scale(); }
+};
+
 constexpr char shortcuts[] = "PAWERTISXCVBNMFGHJKLUDOYZ";
 constexpr char inverseVideo[] = "\x16";
 
@@ -31,6 +38,7 @@ struct Control {
     char initial = 0;
 };
 struct Page {
+    ViewTextSize textSize;
     std::vector<Record> records;
     std::vector<char32_t> cells;
     std::vector<Control> controls;
@@ -43,6 +51,7 @@ struct Page {
     int hit(int x, int y) const;
     int shortcut(char key) const;
     char32_t cell(int x, int y) const;
+    int lastOffset() const;
 
 private:
     void updateShortcuts() const;

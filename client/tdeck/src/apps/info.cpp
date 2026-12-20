@@ -80,8 +80,16 @@ void refreshInfo() {
         std::string("GPS: ") + (radiosAllowed() && enabled("gps") ? "on" : "off") + "   LoRa: " + (radiosAllowed() && enabled("lora") ? "on" : "off"),
         std::string("Build: ") + __DATE__ " " __TIME__,
     };
-    if (rows != infoRows) {
+    if (rows != infoRows || (page.textSize.large && page.records.empty())) {
         infoRows = std::move(rows);
+        if (page.textSize.large) {
+            page.records.clear();
+            add('g', { "Info" });
+            for (const auto& text : infoRows) {
+                add('T', { text });
+            }
+            page.layout();
+        }
         dirty    = true;
     }
 }

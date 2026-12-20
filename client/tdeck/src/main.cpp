@@ -134,6 +134,8 @@ std::string get(const std::string& name) {
     return { };
 }
 bool enabled(const char* key) { return get(key) == "1"; }
+static ViewTextSize bodyTextSize;
+ViewTextSize viewTextSize() { return bodyTextSize; }
 std::string httpDetails;
 void say(std::string s) {
     httpDetails.clear();
@@ -173,6 +175,7 @@ void beginView(View v) {
     homePollPending = v == View::Device;
     view            = v;
     page            = Page { };
+    page.textSize   = viewTextSize();
     editing = emojiPicker = pickingDateTime = false;
     modal.close();
     notice.clear();
@@ -252,6 +255,7 @@ static std::string deviceTimezone() {
 
 void applySettings() {
     loadContacts();
+    bodyTextSize.large = enabled("large_view_text");
     setenv("TZ", deviceTimezone().c_str(), 1);
     tzset();
     always80MHz = enabled("always_80_mhz");
@@ -611,6 +615,7 @@ void complete() {
             return;
         }
         Page next;
+        next.textSize = viewTextSize();
         if (rep.type.find("text/plain") != 0 || !next.parse(rep.body)) {
             say("Invalid native page");
             return;
@@ -740,8 +745,7 @@ void activate(int id) {
         auto c = std::find_if(page.controls.begin(), page.controls.end(),
                               [&](const Control& c) { return c.record == size_t(id); });
         if (c != page.controls.end()) {
-            page.offset = std::min(
-                c->row, std::max(0, int(page.cells.size() / width) - height));
+            page.offset = std::min(c->row, page.lastOffset());
         }
         bool hide  = a[1].find("password") != std::string::npos;
         auto value = page.values[a[1]];
@@ -1084,6 +1088,19 @@ void line(int y, const std::string& str, bool inv) {
     decode(str, t);
     line(y, t, inv);
 }
+void bodyLine(int y, const std::string& str, bool inv) {
+    Text text;
+    decode(str, text);
+    const auto size = viewTextSize();
+    for (int x = 0; x < size.columns(); ++x) {
+        const char32_t c = size_t(x) < text.size() ? text[x] : U' ';
+        if (c == inverseVideo[0]) {
+            inv = !inv;
+        } else {
+            hw.bodyCell(x, y, c | (inv ? inverse : 0), size);
+        }
+    }
+}
 
 const std::string& scrollFooterText() {
     static std::string scrollMsg(u8" SPC ⏷ | 🗚SPC ⏶ ");
@@ -1311,7 +1328,7 @@ void draw() {
         line(2, editTitle);
         drawEditorRows(3, height - 1);
         line(footer, "⎈↲ save | ⎈⇦ exit", true);
-    } else if (view == View::Info) {
+    } else if (view == View::Info && !page.textSize.large) {
         drawInfo();
     } else if (view == View::Files) {
         drawFiles();
@@ -1321,9 +1338,9 @@ void draw() {
         if (view == View::Reader) {
             drawReader();
         } else {
-            for (int y = 0; y < height; ++y) {
-                for (int x = 0; x < width; ++x) {
-                    hw.cell(x, y + 2, page.cell(x, y));
+            for (int y = 0; y < page.textSize.rows(); ++y) {
+                for (int x = 0; x < page.textSize.columns(); ++x) {
+                    hw.bodyCell(x, y, page.cell(x, y), page.textSize);
                 }
             }
         }
@@ -1333,8 +1350,8 @@ void draw() {
                                       : "Connecting over Wi-Fi...")
              : view == View::Reader
                  ? readerFooter()
-             : page.cells.size() > width * height ? scrollFooterText() + " | Q 🏠"
-                                                  : " Q 🏠",
+             : page.lastOffset() > 0 ? scrollFooterText() + " | Q 🏠"
+                                     : " Q 🏠",
              true);
     }
     hw.display.endFrame();
@@ -1402,6 +1419,7 @@ void setup() {
             {  "device", "frontlight_percent__int_0_100",            "31" },
             {  "device",   "keyboard_percent__int_0_100",            "31" },
             {  "device",           "always_80_mhz__bool",             "0" },
+            {  "device",       "large_view_text__bool",              "0" },
         };
         for (const auto& option : defaults) {
             if (std::none_of(settings.begin(), settings.end(), [&](const auto& row) { return row.key == option.key; })) {

@@ -65,6 +65,19 @@ int main(int argc, char** argv) {
     assert(help.parse("a\thelp\t ? Help\035"));
     assert(help.shortcut('H') == 0);
     assert(help.cell(help.controls[0].keyX, help.controls[0].row) == U'H');
+    Page large;
+    large.textSize.large = true;
+    assert(large.parse("T\t123456789012345abc\035n\035a\thelp\t ? Help\035n\035"
+                       "g\tTest\035i\tA long field name\tfield\tHello\035n\035"
+                       "c\tOne\tTwo\tThree\tFour\tFive\tSix\tSeven\035"));
+    assert(large.textSize.columns() == 15 && large.textSize.rows() == 8);
+    assert(large.cell(14, 0) == U'5' && large.cell(0, 1) == U'a');
+    assert(large.cell(15, 0) == U' ');
+    assert(large.shortcut('H') == int(large.controls.front().record));
+    assert(large.cell(large.controls.front().keyX, large.controls.front().row) == U'H');
+    assert(Text(large.cells.begin(), large.cells.end()).find(U"Seven") != Text::npos);
+    large.scroll(1);
+    assert(large.offset == std::min(8, large.lastOffset()));
     p.offset = 1;
     assert(p.shortcut('P') == int(p.controls[1].record));
     assert((p.cell(p.controls[1].keyX, 0) & ~inverse) == U'P');
@@ -73,6 +86,7 @@ int main(int argc, char** argv) {
         wire += "a\top=open\tA long action label\035n\035";
     }
     assert(p.parse(wire) && p.clipped && p.cells.size() == width * maxRows);
+    assert(large.parse(wire) && large.clipped && large.cells.size() == size_t(15 * maxRows));
     p.scroll(1);
     assert(p.offset == height && p.shortcut('A') > 0 && p.shortcut('P') > 0);
     p.scroll(-1);

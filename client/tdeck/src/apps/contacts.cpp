@@ -12,8 +12,9 @@ std::string book, pending, version;
 size_t received = 0;
 std::vector<PhoneContact> entries;
 size_t selected = 0;
-constexpr size_t firstContactRow = 4;
-constexpr size_t contactRows = footer - firstContactRow - 1;
+constexpr size_t firstContactRow = 2;
+size_t numberRows(ViewTextSize size) { return size.large ? 3 : 1; }
+size_t contactRows(ViewTextSize size) { return size.rows() - firstContactRow - numberRows(size); }
 
 std::string account() {
     return get("endpoint") + "\n" + get("username") + "\n";
@@ -55,7 +56,7 @@ void contactsKey(uint32_t key) {
         showListHelp(false);
         return;
     }
-    if (moveListSelection(key, selected, entries.size(), contactRows)) {
+    if (moveListSelection(key, selected, entries.size(), contactRows(viewTextSize()))) {
         return;
     }
     if (key == 27) {
@@ -71,22 +72,32 @@ void contactsKey(uint32_t key) {
 }
 
 void drawContacts() {
-    line(2, "Contacts", true);
-    line(3, "↲,⇦,W,S | $ Help");
+    const auto size = viewTextSize();
+    const auto rows = contactRows(size);
+    bodyLine(0, "Contacts", true);
+    bodyLine(1, size.large ? "↲ W/S | $ Help" : "↲,⇦,W,S | $ Help");
     if (entries.empty()) {
-        line(4, "No downloaded contacts");
-        line(5, "Download in Device settings");
+        bodyLine(2, size.large ? "No contacts" : "No downloaded contacts");
+        bodyLine(3, size.large ? "Download in" : "Download in Device settings");
+        if (size.large) {
+            bodyLine(4, "Device Settings");
+        }
         line(footer, " Q 🏠", true);
         return;
     }
-    const size_t top = selected / contactRows * contactRows;
-    for (size_t i = top; i < entries.size() && i < top + contactRows; ++i) {
+    const size_t top = selected / rows * rows;
+    for (size_t i = top; i < entries.size() && i < top + rows; ++i) {
         const auto& entry = entries[i];
-        line(firstContactRow + i - top,
-             (entry.favorite ? "★ " : "  ") + std::string(entry.name), i == selected);
+        bodyLine(firstContactRow + i - top,
+                 (entry.favorite ? "★ " : "  ") + std::string(entry.name), i == selected);
     }
-    line(footer - 1, std::string(entries[selected].number));
-    line(footer, entries.size() > contactRows ? scrollFooterText() + " | Q 🏠" : " Q 🏠", true);
+    auto number = entries[selected].number;
+    for (size_t row = size.rows() - numberRows(size); row < size_t(size.rows()) && !number.empty(); ++row) {
+        const auto part = number.substr(0, size.columns());
+        bodyLine(row, std::string(part));
+        number.remove_prefix(part.size());
+    }
+    line(footer, entries.size() > rows ? scrollFooterText() + " | Q 🏠" : " Q 🏠", true);
 }
 
 void downloadContacts() {

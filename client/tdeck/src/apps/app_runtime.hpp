@@ -66,6 +66,7 @@ bool quiet();
 bool radiosAllowed();
 bool enabled(const char* key);
 std::string get(const std::string& name);
+term::ViewTextSize viewTextSize();
 void beginView(View v);
 void add(char op, std::initializer_list<std::string> args);
 void br();
@@ -76,6 +77,7 @@ void dialog(std::string title, std::function<void()> confirm, std::function<void
 void showListHelp(bool files);
 void startEdit(int id, std::string title, std::string value, bool multi, bool hide = false);
 void line(int y, const std::string& text, bool inverse = false);
+void bodyLine(int y, const std::string& text, bool inverse = false);
 const std::string& scrollFooterText();
 void draw();
 void drawEditorRows(int first, int count);

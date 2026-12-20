@@ -9,7 +9,7 @@ static Reader reader;
 static bool returnHome = false;
 
 void openReader(const std::string& path, bool fromHome) {
-    if (!reader.open(path, !fromHome)) {
+    if (!reader.open(path, !fromHome, viewTextSize())) {
         say(fromHome ? "Cannot read /help.txt on SD" : "Cannot read UTF-8 text or save position");
         return;
     }
@@ -35,8 +35,9 @@ void readerKey(uint32_t c) {
 }
 
 void drawReader() {
-    for (size_t i = 0; i < reader.visible.size() && i < width * height; ++i) {
-        hw.cell(i % width, i / width + 2, reader.visible[i]);
+    const auto size = reader.textSize;
+    for (size_t i = 0; i < reader.visible.size(); ++i) {
+        hw.bodyCell(i % size.columns(), i / size.columns(), reader.visible[i], size);
     }
 }
 
