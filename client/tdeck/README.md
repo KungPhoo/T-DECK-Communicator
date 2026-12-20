@@ -107,48 +107,6 @@ These checks cover PHP-to-C++ rendering, malformed framing and UTF-8, wrapping, 
 
 
 
-TODO:
--first display row is not visible - leave it blank
--font is too small. Scale the font to be 8x16 pixels (double height)
--modal dialog (or call or sms)
-  -don't use 'Y' for accept/confirm. Use Enter to confirm, 'N' to neglect
-  -draw a group box around the message
--screen timout must reset when a key gets pressed
--I like the status bar idea. Keep the line below the status bar always
- free for status messages. Clear it on success (don't write "OK" messages)
--Settings work and save just fine
--Add an optino to show passwords when typing
--Internet connects, time gets set. I'm stuck in "Check endpoint and /ca.pem"
--Documents
-  -start at the root directory instead of /documents
-  -I can't select the documents folder (space does not advance the selection?)
-  -documents show files as actions (with navigation letters). Just show as list items
-  -terminal logs "remove(): /documents/test.txt.bak does not exists or is directory" the edited file is /test.txt. I think the `documents` folder is not taken care of properly.
--Print the "Space scroll" message only, if there is content to scroll.
--the bottom line "Sym+Del device" does not make sense to me. The Q shortcut always returns to home
--does the device sleep when no interaction is done?
--flash the LED when a new message is present
-
-New app, please: ### Modes
-- Normal (as in settings)
-- Bedtime mode (disable all networks)
-- Do not disturb (mute call and SMS. Don't poll communicator)
-
-
-
-## Power, light and alerts
-
-**Modes → Power off** disconnects the battery through the MAX charger after confirmation. Unplug USB power first. Reconnect USB to leave ship mode. The previous network mode is retained. The e-paper image can remain visible after power is removed.
-
-Settings are added to existing cards in memory on startup and written when you save Settings.
-
-| Setting | Range | Default |
-| --- | --- | --- |
-| Poll seconds | 0–86400 seconds | 15 |
-| Backlight seconds (display frontlight) | 0–600 seconds | 15 |
-| Keyboard seconds | 0–600 seconds | 10 |
-| Frontlight percent / Keyboard percent | 0–100% each | 31% |
-
 In Normal mode, entering the device home screen requests a poll as soon as the network and session are ready. Zero disables timed polls.
 
 The client can queue up to four pending network actions during a transfer. Returning home cancels queued actions. Saving settings during a transfer waits until the network is idle while the settings form stays open.
