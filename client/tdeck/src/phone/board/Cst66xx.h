@@ -47,7 +47,7 @@ struct Report {
   uint8_t kind = 0;
   uint8_t fingers = 0;
   uint8_t keys = 0;
-  bool checksumOk = false; // checkable only when exactly one message is present
+  bool checksumOk = false; // checkable when the whole report fits
 
   bool hasPosition = false; // the first message is a finger
   int x = 0;
@@ -96,10 +96,8 @@ private:
 // Turns reports into what the interface understands: one touch per contact, at
 // the moment the finger lands, and one hardware key per press.
 //
-// A key is reported only with a correct checksum and only on the way down. An
-// invented key press jumps to another screen, a swallowed one costs a second
-// press, so keys are strict; the finger is not (a finger report is used as the
-// device has proven it works, without a checksum).
+// Only complete, checksum-valid reports can change the press state. A false
+// finger press can trigger a full panel refresh, even without navigation.
 class TouchDecoder {
 public:
   bool decode(const cst66xx::Report &report, ui::Input &out);
