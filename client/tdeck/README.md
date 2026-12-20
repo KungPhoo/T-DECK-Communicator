@@ -14,7 +14,7 @@ pio run -e tdeck-max
 pio run -e tdeck-max -t upload
 ```
 
-Connect a battery for cellular operation. The device starts at its local menu while Wi-Fi and network time initialize. It opens the server automatically if provisioned and left idle. Select **Open server** to connect manually or retry. A successful login stores a bearer in NVS for this endpoint and username. The firmware verifies the server certificate and declines redirects. The firmware prefers Wi-Fi and uses a registered A7682E packet-data connection when Wi-Fi is down. A Wi-Fi connection failure before the HTTP request is sent also triggers a cellular attempt. Wi-Fi becomes eligible again after 45 seconds. The client never automatically resends an ordinary POST whose delivery is uncertain. Login, pages, polling, sync and SMS uploads all use the same selection logic.
+The device starts at its local menu while Wi-Fi and network time initialize. It opens the server automatically if provisioned and left idle. Select **Web Rooms** to connect manually or retry. A successful login stores a bearer in NVS for this endpoint and username. The firmware verifies the server certificate and declines redirects. The firmware prefers Wi-Fi and uses a registered A7682E packet-data connection when Wi-Fi is down. A Wi-Fi connection failure before the HTTP request is sent also triggers a cellular attempt. Wi-Fi becomes eligible again after 45 seconds. The client never automatically resends an ordinary POST whose delivery is uncertain. Login, pages, polling, sync and SMS uploads all use the same selection logic.
 
 Cellular HTTPS uses a modem TCP socket with certificate-chain and hostname verification on the ESP32. A cellular-only cold boot gets UTC from the network clock reported by the modem. Packet transfers wait for the command UART to become idle. Calls have priority between transfers. Incoming SMS notifications are retained, and a ring interrupts the transfer at a modem-command boundary.
 
@@ -36,20 +36,31 @@ You can also export the root at the top of your browser's verified certification
 
 ## Controls
 
+### System Wide
 | Gesture | Result |
 | --- | --- |
-| Highlighted letter or digit | Activate the visible field or action |
-| SPC / 🗚 + SPC | Next / previous page, wrapping at either end |
-| ↲ / N in a dialog | Confirm / decline. For a received SMS, the displayed choices are Save / Delete. |
-| Q | Home for the current context |
-| ⎈ ⇦ | Cancel the editor or dialog, leave a web page for the device menu, or move up a directory |
+| Q | Home to the main menu |
 | ⎇ ↲ | Toggle keyboard and touch lock |
-| ⎈ W/A/S/D | Move the editor cursor |
-| ⎈ ↲ / right touch key | Commit an edit |
-| 🗚 ⇦ / 🗚 ↲ | Insert a space / a line above |
-| ⎇ ⎈ | Pick a special character while editing |
 | Left / middle / right capacitive key | Favorite the web page / Home / SMS |
-| Screen edges | Page backward or forward |
+| Touch screen | When screen is lit: Fully update the display |
+
+### Navigation Mode
+| Gesture | Result |
+| --- | --- |
+| Highlighted letter | Activate the visible field or action |
+| SPC  | Next  page, wrapping at end |
+| 🗚 + SPC | Previous page, wrapping at end |
+| ↲ / N in a dialog | Confirm / decline. For a received SMS, the displayed choices are Save / Delete. |
+
+
+
+### Text Editor
+| ⎈ ⇦ | Cancel the editor or dialog, leave a web page for the device menu, or move up a directory |
+| ⎈ ↲ / right touch key | Commit an edit |
+| ⎈ W/A/S/D | Move the editor cursor |
+| 🗚 ⇦| Insert a spacee |
+|  🗚 ↲ | Insert a line above |
+| ⎇ ⎈ | Pick a special character |
 
 The screen has 8-pixel top and bottom margins. Each BA67 glyph is drawn at 8 × 16 pixels, giving 30 columns and 19 rows. One row below the status bar is reserved for messages. The footer shows Space scroll only on pages that extend beyond the viewport. The status shows local time, Wi-Fi and cellular signal levels, battery percentage and charging, lock and modifier state. The buffer holds up to 768 rows and marks layout truncation. Missing glyphs use a question mark. The supplied BA67 file contains eight bitmap bytes per code point (one byte per row, most significant pixel first). Its 1,040,376 bytes cover offsets for U+0000 through U+1FBFE. The first 256 glyphs are compiled into the firmware. Extended glyphs are read at byte offset `codepoint * 8` and cached; out-of-range points use the built-in question mark. Blank entries in the supplied font remain blank.
 
