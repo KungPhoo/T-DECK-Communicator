@@ -177,8 +177,9 @@ void Page::layout() {
     clipped = false;
     int x = 0, y = 0, indent = 0;
     bool group = false;
-    auto first = [&]() { return group ? 1 : 0; };
-    auto limit = [&]() { return group ? width - 1 : width; };
+    auto groupSides = [&]() { return group && !textSize.large; };
+    auto first = [&]() { return groupSides() ? 1 : 0; };
+    auto limit = [&]() { return groupSides() ? width - 1 : width; };
     auto row   = [&]() {
         if (y >= maxRows - 1) {
             clipped = true;
@@ -186,7 +187,7 @@ void Page::layout() {
         }
         if (cells.size() < size_t((y + 1) * width)) {
             cells.resize((y + 1) * width, U' ');
-            if (group) {
+            if (groupSides()) {
                 cells[y * width]             = U'│';
                 cells[y * width + width - 1] = U'│';
             }
@@ -370,12 +371,41 @@ void Page::layout() {
                 if (x > first()) {
                     nl();
                 }
-                const int start = x;
-                const int row = y;
-                put(U'*');
-                put(U' ');
-                write(label);
-                controls.push_back({ i, row, start, start, limit() - start, initial });
+                bool firstPart = true;
+                size_t pos = 0;
+                do {
+                    if (!row()) {
+                        break;
+                    }
+                    const int start = x;
+                    put(U'🯩');
+                    const int keyAt = x;
+                    if (firstPart) {
+                        put(U'*' | inverse);
+                    }
+                    // Reserve the closing half-circle on every wrapped row.
+                    size_t end = std::min(label.size(), pos + size_t(limit() - x - 1));
+                    if (end < label.size() && label[end] != U' ') {
+                        const auto space = label.rfind(U' ', end);
+                        if (space != Text::npos && space > pos) {
+                            end = space;
+                        }
+                    }
+                    for (; pos < end; ++pos) {
+                        put((label[pos] < U' ' ? U' ' : label[pos]) | inverse);
+                    }
+                    put(U'🯫');
+                    if (firstPart) {
+                        controls.push_back({ i, y, start, keyAt, x - start, initial });
+                        firstPart = false;
+                    }
+                    while (pos < label.size() && label[pos] == U' ') {
+                        ++pos;
+                    }
+                    if (pos < label.size()) {
+                        nl();
+                    }
+                } while (pos < label.size() && !clipped);
                 break;
             }
             if (!button) {
