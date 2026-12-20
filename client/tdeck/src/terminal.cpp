@@ -88,6 +88,7 @@ std::string form(const Fields& f) {
 }
 bool Page::parse(const std::string& s) {
     Page next;
+    next.textSize = textSize;
     if (s.empty() || s.size() > 131072) {
         return false;
     }
@@ -169,6 +170,7 @@ static Text utf(const std::string& s) {
 
 
 void Page::layout() {
+    const int width = textSize.columns(), height = textSize.rows();
     cells.clear();
     controls.clear();
     shortcutOffset = -1;
@@ -284,6 +286,16 @@ void Page::layout() {
             if (x > first()) {
                 nl();
             }
+            if (textSize.large) {
+                for (size_t column = 0; column < a.size(); ++column) {
+                    if (column) {
+                        write(U" | ");
+                    }
+                    write(utf(a[column]));
+                }
+                nl();
+                break;
+            }
             const int available = limit() - first() - 1;
             const size_t count  = std::min(a.size(), size_t(available / 2));
             const auto boundary = [&](char32_t l, char32_t join, char32_t r) {
@@ -347,10 +359,33 @@ void Page::layout() {
                 }
             }
             Text label = utf(a[button ? 1 : 0]);
+            // Some menu labels begin with an icon, followed by the name.
+            auto firstLetter = std::find_if(label.begin(), label.end(), [](char32_t c) {
+                return (c >= U'A' && c <= U'Z') || (c >= U'a' && c <= U'z');
+            });
+            const char initial = firstLetter == label.end() ? 0
+                : static_cast<char>(std::toupper(static_cast<unsigned char>(*firstLetter)));
+            if (textSize.large && button) {
+                indent = 0;
+                if (x > first()) {
+                    nl();
+                }
+                const int start = x;
+                const int row = y;
+                put(U'*');
+                put(U' ');
+                write(label);
+                controls.push_back({ i, row, start, start, limit() - start, initial });
+                break;
+            }
             if (!button) {
                 write(label);
                 put(U':');
-                int minSpace = 12 + first() + indent;
+                if (textSize.large) {
+                    indent = 0;
+                    nl();
+                }
+                int minSpace = (textSize.large ? 0 : 12) + first() + indent;
                 if (x < minSpace) {
                     x = minSpace;
                 }
@@ -417,14 +452,6 @@ void Page::layout() {
                     put(U'▒');
                 }
             }
-            // Some menu labels begin with an icon, followed by the name.
-            auto firstLetter = std::find_if(label.begin(), label.end(), [](char32_t c) {
-                return (c >= U'A' && c<=U'Z') || (c >= U'a' && c<=U'z');
-            });
-            char initial = 0;
-            if (firstLetter != label.end() ) {
-                initial = static_cast<char>(std::toupper(static_cast<unsigned char>(*firstLetter)));
-            }
             controls.push_back({ i, y, start, keyAt, x - start, initial });
             break;
         }
@@ -434,13 +461,17 @@ void Page::layout() {
     if (clipped) {
         auto msg = U"[Page truncated]";
         cells.resize(maxRows * width, ' ');
-        std::copy(msg, msg + std::char_traits<char32_t>::length(msg),
-                  cells.end() - width);
+        std::copy_n(msg, std::min(size_t(width), std::char_traits<char32_t>::length(msg)),
+                    cells.end() - width);
     }
-    offset = std::min(offset, std::max(0, int(cells.size() / width) - height));
+    offset = std::min(offset, lastOffset());
+}
+int Page::lastOffset() const {
+    return std::max(0, int(cells.size() / textSize.columns()) - textSize.rows());
 }
 void Page::scroll(int d) {
-    int last = std::max(0, int(cells.size() / width) - height);
+    const int height = textSize.rows();
+    int last = lastOffset();
     offset   = d > 0 ? (offset == last ? 0 : std::min(offset + height, last))
                      : (offset == 0 ? last : std::max(0, offset - height));
 }
@@ -463,7 +494,7 @@ void Page::updateShortcuts() const {
     visibleShortcuts = 0;
     std::array<bool, sizeof(shortcuts) - 1> used { };
     size_t fallback = 0;
-    for (auto it = first; it != controls.end() && it->row < offset + height && visibleShortcuts < visibleKeys.size(); ++it) {
+    for (auto it = first; it != controls.end() && it->row < offset + textSize.rows() && visibleShortcuts < visibleKeys.size(); ++it) {
         auto end = shortcuts + used.size();
         auto preferred = std::find(shortcuts, end, it->initial);
         size_t slot = preferred - shortcuts;
@@ -487,12 +518,15 @@ int Page::shortcut(char k) const {
     return -1;
 }
 char32_t Page::cell(int x, int y) const {
-    auto index = (offset + y) * width + x;
+    if (x < 0 || x >= textSize.columns() || y < 0 || y >= textSize.rows()) {
+        return U' ';
+    }
+    auto index = (offset + y) * textSize.columns() + x;
     if (index < 0 || size_t(index) >= cells.size()) {
         return ' ';
     }
     const auto value = cells[index];
-    if ((value & ~inverse) != U'*' || y < 0 || y >= height) {
+    if ((value & ~inverse) != U'*') {
         return value;
     }
     updateShortcuts();

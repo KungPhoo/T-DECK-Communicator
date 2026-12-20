@@ -12,8 +12,7 @@ static size_t selected = 0;
 static std::string childPath(const std::string& name) {
     return folder == "/" ? folder + name : folder + "/" + name;
 }
-constexpr size_t fileRows = height - 2;
-static size_t fileTop() { return selected / fileRows * fileRows; }
+static size_t fileRows() { return viewTextSize().rows() - 2; }
 void filesPage() {
     beginView(View::Files);
     files.clear();
@@ -198,7 +197,7 @@ void filesKey(uint32_t c) {
         showListHelp(true);
         return;
     }
-    if (moveListSelection(c, selected, files.size(), fileRows)) {
+    if (moveListSelection(c, selected, files.size(), fileRows())) {
         return;
     }
     if (c == 27) {
@@ -240,13 +239,14 @@ void filesKey(uint32_t c) {
 }
 
 void drawFiles() {
-    line(2, folder, true);
-    line(3, "↲,⇦,W,S,N,E,X | $ Help");
-    for (size_t i = fileTop(); i < files.size() && i < fileTop() + fileRows;
-         ++i) {
-        line(4 + i - fileTop(), files[i], i == selected);
+    const auto rows = fileRows();
+    const auto top = selected / rows * rows;
+    bodyLine(0, folder, true);
+    bodyLine(1, viewTextSize().large ? "↲ W/S | $ Help" : "↲,⇦,W,S,N,E,X | $ Help");
+    for (size_t i = top; i < files.size() && i < top + rows; ++i) {
+        bodyLine(2 + i - top, files[i], i == selected);
     }
-    line(footer, files.size() > fileRows ? scrollFooterText() + " | Q 🏠" : " Q 🏠", true);
+    line(footer, files.size() > rows ? scrollFooterText() + " | Q 🏠" : " Q 🏠", true);
 }
 
 } // namespace client

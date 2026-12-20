@@ -80,17 +80,25 @@ struct Hardware {
         }
         return e.bits;
     }
-    void cell(int x, int y, uint32_t c) {
+    void cell(int x, int y, uint32_t c, int scale = 1) {
         bool inv   = c >> 31;
         auto& bits = glyph(c & 0x7fffffff);
         for (int row = 0; row < 8; ++row) {
             for (int col = 0; col < 8; ++col) {
                 if (bool(bits[row] & (128 >> col)) != inv) {
-                    int py = term::margin + y * term::cellHeight + row * 2;
-                    display.setPixel(x * 8 + col, py, true);
-                    display.setPixel(x * 8 + col, py + 1, true);
+                    const int py = term::margin + y * term::cellHeight + row * 2 * scale;
+                    const int px = x * 8 + col * scale;
+                    for (int dy = 0; dy < 2 * scale; ++dy) {
+                        for (int dx = 0; dx < scale; ++dx) {
+                            display.setPixel(px + dx, py + dy, true);
+                        }
+                    }
                 }
             }
         }
+    }
+    void bodyCell(int x, int y, uint32_t c, term::ViewTextSize size) {
+        const int stride = size.scale();
+        cell(x * stride, 2 + y * stride, c, stride);
     }
 };

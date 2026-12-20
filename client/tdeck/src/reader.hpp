@@ -1,11 +1,12 @@
 #pragma once
 #include "storage.hpp"
 struct Reader {
+    term::ViewTextSize textSize;
     std::string path, cachePath;
     uint32_t offset = 0, next = 0;
     term::Text visible;
     std::vector<uint32_t> history;
-    bool open(const std::string& name, bool rememberPosition = true) {
+    bool open(const std::string& name, bool rememberPosition = true, term::ViewTextSize size = {}) {
         File f = SD.open(name.c_str());
         if (!f || f.isDirectory()) {
             return false;
@@ -16,13 +17,14 @@ struct Reader {
             return false;
         }
         cachePath.clear();
+        textSize = size;
         if (rememberPosition) {
             uint32_t hash = 2166136261u;
             for (unsigned char c : name) {
                 hash = (hash ^ c) * 16777619u;
             }
             SD.mkdir("/positions");
-            cachePath = "/positions/" + std::to_string(hash) + ".pos";
+            cachePath = "/positions/" + std::to_string(hash) + (textSize.large ? "-large.pos" : ".pos");
         }
         path      = name;
         offset    = 0;
@@ -60,7 +62,7 @@ struct Reader {
         }
         visible.clear();
         int col = 0, row = 0;
-        while (row < term::height && f.available()) {
+        while (row < textSize.rows() && f.available()) {
             int c = f.read();
             if (c < 0) {
                 break;
@@ -69,7 +71,7 @@ struct Reader {
                 continue;
             }
             if (c == '\n') {
-                visible.append(term::width - col, U' ');
+                visible.append(textSize.columns() - col, U' ');
                 col = 0;
                 ++row;
                 continue;
@@ -86,7 +88,14 @@ struct Reader {
                 return false;
             }
             visible += scalar[0] < 32 ? ' ' : scalar[0];
-            if (++col == term::width) {
+            if (++col == textSize.columns()) {
+                // A newline at the wrap boundary ends this row, not an empty next row.
+                while (f.peek() == '\r') {
+                    f.read();
+                }
+                if (f.peek() == '\n') {
+                    f.read();
+                }
                 col = 0;
                 ++row;
             }
