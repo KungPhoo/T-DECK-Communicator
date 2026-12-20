@@ -419,7 +419,7 @@ void Page::layout() {
             }
             // Some menu labels begin with an icon, followed by the name.
             auto firstLetter = std::find_if(label.begin(), label.end(), [](char32_t c) {
-                return c > U' ' && !(c >= 0x2190 && c <= 0x2bff)
+                return c > U' ' && c != U'?' && !(c >= 0x2190 && c <= 0x2bff)
                        && !(c >= 0x1f000 && c <= 0x1faff) && c != 0xfe0f;
             });
             char initial = 0;
