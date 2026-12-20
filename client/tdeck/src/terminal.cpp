@@ -377,6 +377,10 @@ void Page::layout() {
                     if (!row()) {
                         break;
                     }
+                    if (!firstPart) {
+                        put(U' ');
+                        put(U' ');
+                    }
                     const int start = x;
                     put(U'🯩');
                     const int keyAt = x;
@@ -680,7 +684,7 @@ void Keyboard::untoggleAllKeys() {
 }
 size_t Editor::rowEnd(size_t start) const {
     size_t end = start;
-    while (end < text.size() && end - start < width) {
+    while (end < text.size() && end - start < size_t(textSize.columns())) {
         if (text[end++] == '\n') {
             break;
         }
@@ -690,7 +694,7 @@ size_t Editor::rowEnd(size_t start) const {
 Editor::Location Editor::location(size_t index) const {
     Location loc;
     for (size_t i = 0; i < index && i < text.size(); ++i) {
-        if (text[i] == '\n' || i + 1 - loc.start == width) {
+        if (text[i] == '\n' || i + 1 - loc.start == size_t(textSize.columns())) {
             loc.start = i + 1;
             ++loc.row;
         }
@@ -706,7 +710,7 @@ size_t Editor::rowStart(size_t row) const {
 }
 void Editor::position(size_t row, size_t col) {
     auto start = rowStart(row), end = rowEnd(start);
-    if (end > start && (text[end - 1] == '\n' || end - start == width)) {
+    if (end > start && (text[end - 1] == '\n' || end - start == size_t(textSize.columns()))) {
         --end;
     }
     cursor = std::min(start + col, end);

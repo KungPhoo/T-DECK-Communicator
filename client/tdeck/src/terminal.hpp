@@ -70,6 +70,7 @@ struct Keyboard {
     void untoggleAllKeys();
 };
 struct Editor {
+    ViewTextSize textSize;
     Text text;
     size_t cursor = 0;
     bool multi    = false;

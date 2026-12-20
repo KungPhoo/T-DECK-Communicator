@@ -118,6 +118,7 @@ static void openFile(bool edit) {
     }
     if (edit) {
         Editor next;
+        next.textSize = viewTextSize();
         bool trimmed = false;
         if (!disk::readText(path, next.text, trimmed)) {
             say("Cannot open UTF-8 editor");
