@@ -1431,6 +1431,8 @@ void setup() {
     if (!configured) {
         say("Copy sd/ and ca.pem to card");
     }
+
+    hw.display.requestFullRefresh();
 }
 // This Arduino build has no tickless power management. Stop the on-chip
 // radios before manual light sleep; the cellular modem stays registered.
