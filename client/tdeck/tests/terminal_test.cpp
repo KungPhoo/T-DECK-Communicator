@@ -86,7 +86,8 @@ int main(int argc, char** argv) {
     assert(large.cell(0, 0) == U'╒' && large.cell(14, 0) == U'╕');
     assert(large.cell(0, 1) == U'🯩' && large.cell(1, 1) == (U'L' | inverse));
     assert(large.cell(13, 1) == U'🯫');
-    assert(large.cell(0, 2) == U'🯩' && large.cell(6, 2) == U'🯫');
+    assert(large.cell(0, 2) == U' ' && large.cell(1, 2) == U' ');
+    assert(large.cell(2, 2) == U'🯩' && large.cell(8, 2) == U'🯫');
     assert(large.cell(0, 3) == U'1' && large.cell(14, 3) == U'5');
     assert(large.cell(0, 4) == U'└' && large.cell(14, 4) == U'┘');
     p.offset = 1;
@@ -144,6 +145,15 @@ int main(int argc, char** argv) {
     numeric.press(30);
     assert(numeric.press(21) == lock);
     Editor e;
+    Editor largeEditor;
+    largeEditor.textSize.large = true;
+    largeEditor.multi = true;
+    largeEditor.text = U"123456789012345abcdefghijklmno";
+    largeEditor.cursor = 3;
+    largeEditor.key(down);
+    assert(largeEditor.cursor == 18 && largeEditor.rowStart(1) == 15);
+    largeEditor.key(up);
+    assert(largeEditor.cursor == 3 && largeEditor.rowEnd(0) == 15);
     e.multi = true;
     e.text  = U"abc\nü";
     e.key(right);

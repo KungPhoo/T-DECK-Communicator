@@ -59,6 +59,7 @@ bool dirty = true, kbdLocked = false, editing = false, showPasswords = false,
 // Emoji Picker:        ABCDEFGHIJKLMNOPQRSTUVWXYZ
 const Text emojiSymbols1 = U"ä😊😉😆€°★❤→←↑↓☺😀ö😂🤣👍ß😭ü🙏😘🥰😍😁";
 const Text emojiSymbols2 = U"Ä😀💩😃😎🤠🥶🤢😴😜😗😙😠🤗Ö😮🥲🙂🤔😋Ü😅😄🤩🐎🤷";
+static size_t symbolOffset = 0;
 
 
 std::string negotiatedSmsRoom;
@@ -95,6 +96,7 @@ disk::Ini documentSettings, documentTranslations;
 static bool declinedCall = false;
 bool incomingCall = false, activeCall = false, callMinimized = false;
 static bool callAudioOpen = false;
+static size_t callDialogOffset = 0, callDialogNext = 0;
 static int callSpeakerLevel = A7682EDriver::kDefaultCallVolume;
 bool callVisible() { return (incomingCall || activeCall) && !callMinimized; }
 
@@ -136,6 +138,9 @@ std::string get(const std::string& name) {
 bool enabled(const char* key) { return get(key) == "1"; }
 static ViewTextSize bodyTextSize;
 ViewTextSize viewTextSize() { return bodyTextSize; }
+static size_t symbolsPerPage() {
+    return size_t(editor.textSize.rows() - 1) * 2;
+}
 std::string httpDetails;
 void say(std::string s) {
     httpDetails.clear();
@@ -348,6 +353,9 @@ void stopRing() {
 void startEdit(int id, std::string title, std::string value, bool multi,
                bool hide) {
     Editor next;
+    if (id != basicEditId) {
+        next.textSize = viewTextSize();
+    }
     if (!decode(value, next.text)) {
         say("Invalid UTF-8");
         return;
@@ -791,6 +799,7 @@ void home() {
     }
     callMinimized = incomingCall || activeCall;
     callAudioOpen = false;
+    callDialogOffset = callDialogNext = 0;
     device();
 }
 bool frontlightOn(uint32_t now) {
@@ -872,8 +881,13 @@ void key(uint32_t c) {
         return;
     }
     if (callVisible()) {
+        if (c == ' ' && viewTextSize().large && (callDialogNext || callDialogOffset)) {
+            callDialogOffset = callDialogNext;
+            return;
+        }
         if (activeCall && (c == 'a' || c == 'A')) {
             callAudioOpen = !callAudioOpen;
+            callDialogOffset = callDialogNext = 0;
             if (callAudioOpen) {
                 hw.modem.readMicrophoneGain();
             }
@@ -882,6 +896,7 @@ void key(uint32_t c) {
         if (activeCall && callAudioOpen) {
             if (c == ok || c == '\r' || c == 8 || c == 27) {
                 callAudioOpen = false;
+                callDialogOffset = callDialogNext = 0;
                 return;
             }
             if (c == 'w' || c == 'W' || c == 's' || c == 'S') {
@@ -955,14 +970,20 @@ void key(uint32_t c) {
         if (c == 27 || c == '\b') {
             emojiPicker = false;
             keyboard.untoggleAllKeys();
-        } else if (c >= 'a' && c < 'a' + emojiSymbols1.size()) {
-            editor.key(emojiSymbols1[c - 'a']);
-            emojiPicker = false;
-            keyboard.untoggleAllKeys();
-        } else if (c >= 'A' && c < 'Z' + emojiSymbols2.size()) {
-            editor.key(emojiSymbols2[c - 'A']);
-            emojiPicker = false;
-            keyboard.untoggleAllKeys();
+        } else if (c == ' ' || c == previous) {
+            const auto pageSize = symbolsPerPage();
+            const auto last = (emojiSymbols1.size() - 1) / pageSize * pageSize;
+            symbolOffset = c == ' ' ? (symbolOffset == last ? 0 : symbolOffset + pageSize)
+                                    : (symbolOffset == 0 ? last : symbolOffset - pageSize);
+        } else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+            const bool upper = c >= 'A' && c <= 'Z';
+            const auto& symbols = upper ? emojiSymbols2 : emojiSymbols1;
+            const size_t index = c - (upper ? 'A' : 'a');
+            if (index >= symbolOffset && index < symbolOffset + symbolsPerPage() && index < symbols.size()) {
+                editor.key(symbols[index]);
+                emojiPicker = false;
+                keyboard.untoggleAllKeys();
+            }
         }
         return;
     }
@@ -972,6 +993,7 @@ void key(uint32_t c) {
         }
         if (c == picker) {
             emojiPicker = true;
+            symbolOffset = 0;
             return;
         }
         if (editId == basicEditId) {
@@ -1112,6 +1134,29 @@ const std::string& scrollFooterText() {
 void drawDialog(const std::string& message, const std::string& buttons) {
     Text text;
     decode(message, text);
+    const auto size = viewTextSize();
+    if (size.large && !kbdLocked) {
+        auto& offset = callVisible() ? callDialogOffset : modal.dialogOffset;
+        auto& next = callVisible() ? callDialogNext : modal.dialogNext;
+        if (offset >= text.size()) {
+            offset = 0;
+        }
+        size_t i = offset;
+        for (int row = 1; row < size.rows() - 1 && i < text.size(); ++row) {
+            int col = 0;
+            while (col < size.columns() && i < text.size() && text[i] != U'\n') {
+                hw.bodyCell(col++, row, text[i++], size);
+            }
+            if (i < text.size() && text[i] == U'\n') {
+                ++i;
+            }
+        }
+        next = i < text.size() ? i : 0;
+        bodyLine(0, next || offset ? "─ SPC page ────" : "───────────────");
+        bodyLine(size.rows() - 1, "───────────────");
+        line(footer, buttons, true);
+        return;
+    }
     int x = 1, y = 4;
     size_t offset = callVisible() ? 0 : modal.dialogOffset;
     size_t i      = offset;
@@ -1213,18 +1258,20 @@ void drawStatusBar() {
 
 
 void drawEditorRows(int first, int count) {
+    const auto size = editor.textSize;
     auto focus     = editor.location(editor.cursor);
     size_t editTop = focus.row >= size_t(count) ? focus.row - count + 1 : 0;
     size_t start   = editor.rowStart(editTop);
     for (int y = 0; y < count; ++y) {
         size_t end = editor.rowEnd(start);
-        for (size_t col = 0; col < width && start + col <= end; ++col) {
+        for (size_t col = 0; col < size_t(size.columns()) && start + col <= end; ++col) {
             size_t index = start + col;
             char32_t c   = index < end && editor.text[index] != '\n'
                              ? (showPasswords ? '*' : editor.text[index])
                              : ' ';
-            hw.cell(col, first + y,
-                    c | (index == editor.cursor && editTop + y == focus.row ? inverse : 0));
+            hw.cell(col * size.scale(), first + y * size.scale(),
+                    c | (index == editor.cursor && editTop + y == focus.row ? inverse : 0),
+                    size.scale());
         }
         if (end == start || (end == editor.text.size() && focus.row <= editTop + y)) {
             break;
@@ -1292,9 +1339,18 @@ void draw() {
                                                                        : std::to_string(gain) + "/7";
                 const auto speaker = (quiet() || enabled("mute")) ? std::string("Muted by mode")
                                                                   : std::to_string(callSpeakerLevel) + "/7";
-                drawDialog("Call audio\n\nSpeaker " + speaker + "  W/S\nMic gain " + micGain
-                               + "  E/D\nMic " + (hw.modem.microphoneEnabled() ? "On" : "Muted") + "  M",
-                           "↲ Back   N End call");
+                const std::string mic = hw.modem.microphoneEnabled() ? "On" : "Muted";
+                if (viewTextSize().large) {
+                    const auto level = (quiet() || enabled("mute")) ? std::string("Muted")
+                                                                   : std::to_string(callSpeakerLevel) + "/7";
+                    drawDialog("Call audio\nW/S Speaker " + level + "\nE/D Gain " + micGain
+                                   + "\nM Mic " + mic,
+                               "↲ Back   N End call");
+                } else {
+                    drawDialog("Call audio\n\nSpeaker " + speaker + "  W/S\nMic gain " + micGain
+                                   + "  E/D\nMic " + mic + "  M",
+                               "↲ Back   N End call");
+                }
             } else {
                 drawDialog("Call connected\n" + caller, "A Audio  N End call");
             }
@@ -1315,18 +1371,30 @@ void draw() {
             line(row++, text);
         }
     } else if (emojiPicker) {
-        line(2, "Select a character");
-        const term::Text& symbols = keyboard.shift ? emojiSymbols2 : emojiSymbols1;
-        for (size_t i = 0; i < symbols.size(); ++i) {
-            int x = (i % 2) * 15, y = 3 + i / 2;
-            hw.cell(x, y, 'a' + i);
-            hw.cell(x + 2, y, symbols[i]);
+        const auto size = editor.textSize;
+        if (size.large) {
+            bodyLine(0, "Select symbol");
+        } else {
+            line(2, "Select a character");
         }
+        const term::Text& symbols = keyboard.shift ? emojiSymbols2 : emojiSymbols1;
+        const size_t pageSize = symbolsPerPage();
+        for (size_t i = symbolOffset; i < symbols.size() && i - symbolOffset < pageSize; ++i) {
+            const auto slot = i - symbolOffset;
+            const int x = (slot % 2) * (size.columns() / 2), y = 1 + slot / 2;
+            hw.bodyCell(x, y, (keyboard.shift ? 'A' : 'a') + i, size);
+            hw.bodyCell(x + 2, y, symbols[i], size);
+        }
+        line(footer, symbols.size() > pageSize ? scrollFooterText() + " | ⇦ exit" : " ⇦ exit", true);
     } else if (view == View::Basic) {
         drawBasic();
     } else if (editing) {
-        line(2, editTitle);
-        drawEditorRows(3, height - 1);
+        if (editor.textSize.large) {
+            bodyLine(0, editTitle);
+        } else {
+            line(2, editTitle);
+        }
+        drawEditorRows(2 + editor.textSize.scale(), editor.textSize.rows() - 1);
         line(footer, "⎈↲ save | ⎈⇦ exit", true);
     } else if (view == View::Info && !page.textSize.large) {
         drawInfo();
@@ -1572,6 +1640,7 @@ void loop() {
     dispatchRequest();
     CallEvent event;
     while (hw.modem.pollCallEvent(event)) {
+        callDialogOffset = callDialogNext = 0;
         if (event.type != CallEventType::Connected) {
             callAudioOpen = false;
             if (activeCall && hw.modem.microphoneEnabled() != enabled("microphone")) {
