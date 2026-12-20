@@ -1,21 +1,123 @@
-COMMUNICATOR HELP
+-* COMMUNICATOR HELP *-
+=======================
 
-Space: next page
-Shift + Space: previous page
-Q or Backspace: Home
+== USED SYMBOLS ==
+🏠   Home
+♪   Ringtone/Sounds
+📶   WIFI
+🔋   Battery
+🔌   Charging
+📱   Cellular reception
+🗚   Shift key is toggled
+⎇   Alt key is toggled
+⎈🔓  Sym key is toggled
+⎈🔒  Sym key is locked
+🎙   Mic key is toggled
+↲   Enter key
+⇦   Back key
+SPC Space bar
 
-MENUS
+== SCREEN ==
+####STATUS#BAR#####
+=Notification=Line=
+...
+View's
+content
+goes
+here
+...
+##Navigation Bar###
+
+== KEYBOARD ==
+- ⎇ ↲ lock/unlocks the device
+- 🗚 ⎇ ⎈ 🎙 toggles the key
+- Press ⎈ twice to lock the
+  toggle state
+- Press ⎈ in locked state to
+  untoggle it
+- Press ⎇⎈ to opens a symbol
+  picker dialog
+- Press 🎙+letter to type
+  umlaut and other
+  characters
+
+== TOUCH SCREEN ==
+Touch the center of the
+screen at any time to
+full redraw the screen.
+
+The 3 touch keys at the
+bottom of the screen are
+used for different purposes.
+TODO: touch button use
+
+== MENUS ==
+Q      : Home
+SPC    : next page
+🗚 + SPC: previous page
 Press the highlighted letter
 to open an item or edit a
-field. Enter confirms a
-dialog. N declines it.
+field.
 
-Alt + Enter: lock/unlock.
-Touch keys: star, Home, SMS.
-The line below the status
-bar shows notices and errors.
-FIRST SETUP
+== EDITING ==
+⇦ deletes a char.
+⎈ W/A/S/D moves the
+  cursor.
+🗚 + ⇦ inserts a space
+🗚 + ↲ inserts a line
+⎈ ↲ saves an edit
+⎈ ⇦ cancels the edit
+⎇ ⎈ opens symbols
+In date fields, W/E/R select
+year, month and day.
+In time fields, W/E select
+hours and minutes.
+Follow the onscreen hints.
 
+== CALLS ==
+- Open SMS, Calls and enter
+  the number or
+  a contact name.
+- Select Call.
+
+For an incoming call,
+↲ answers and
+N declines.
+
+During a call, press
+N to end the call
+A for audio. Here:
+  W/S changes speaker volume
+  E/D changes mic gain
+  M   toggles the mic
+  ↲   exits audio settings
+
+If callers hear an echo,
+try turning down the speaker
+first.
+
+== SMS AND CONTACTS ==
+Enter a number and message
+in SMS, Calls, then select
+Send SMS.
+For received SMS,
+↲ saves and
+N discards.
+Either choice opens a reply.
+
+Saved SMS waits for a server
+connection to upload to your
+private SMS room.
+
+== CONTACTS ==
+In Device Settings call
+"Download contacts".
+This updates the offline
+list. From Home menu choose
+Contacts, choose a name and
+press ↲ to compose.
+
+== FIRST SETUP ==
 Use a FAT32 SD card.
 Copy the supplied sd/ files
 to its root. Keep the BA67
@@ -46,8 +148,8 @@ A poll interval of 0 checks
 for updates on Home only.
 Info shows battery charge,
 memory and signal strength.
-WEB ROOMS
 
+== WEB ROOMS ==
 Open Web Rooms from Home
 to use the server. Select a
 room, then open a message.
@@ -62,104 +164,67 @@ check Info for connectivity,
 then verify the HTTPS address
 and /ca.pem. Open Web Rooms
 again after making changes.
-EDITING
 
-Backspace deletes a char.
-Sym + W/A/S/D moves the
-cursor. Shift + Backspace
-inserts a space; Shift +
-Enter inserts a line.
-
-Sym + Enter saves an edit.
-Sym + Backspace cancels.
-Alt + Sym opens symbols.
-In date fields, W/E/R select
-year, month and day.
-In time fields, W/E select
-hours and minutes.
-Follow the onscreen hints.
-CALLS
-
-Open SMS, Calls and enter
-a number. Select Call.
-For an incoming call, Enter
-answers and N declines.
-
-During a call, press A for
-audio. W/S changes speaker
-volume. E/D changes mic gain
-where supported. M toggles
-the mic. Enter goes back.
-
-N ends the call. If callers
-hear an echo, try turning
-down the speaker first.
-SMS AND CONTACTS
-
-Enter a number and message
-in SMS, Calls, then select
-Send SMS. For received SMS,
-Enter saves and N discards.
-Either choice opens a reply.
-
-Saved SMS waits for a server
-connection to upload to your
-private SMS room.
-Device Settings > Download
-contacts updates the offline
-list. In Contacts, choose a
-number and press Enter to
-compose. Favorites are first.
-FILES
-
+== FILES ==
 Files starts in /documents
 or reopens your last folder.
-Enter opens; .. goes up.
-W/S moves the selection.
-Space/Shift + Space pages.
-Backspace jumps to the top.
-N makes a file, E edits, and
-X deletes. $ shows help.
+SPC/🗚 + SPC pages
+↲   opens the selected file
+..  goes up
+W/S moves the selection
+⇦   jumps to the top
+N   makes a new text file
+E   edits
+X   deletes
+$   shows help
 
 Text opens in the reader.
-Backspace returns to Files.
+⇦ returns to Files.
 INI files open as settings.
 MP3/WAV starts playback.
-Q goes Home.
-BASIC
+BAS get loaded in BASIC.
+    Type LIST or RUN
 
+== BASIC ==
 Open BASIC or a .bas file.
 At READY., type a command
-or numbered line and Enter.
+or numbered line and ↲.
 
-Space on an empty prompt
+SPC on an empty prompt
 inserts the next line number.
+
 Type an existing line number
-then Space to recall it.
+then SPC to recall it.
+
 RUN starts. Q stops a run.
 Numeric INPUT starts in the
-number layer; Alt gives text.
+number layer of the keyboard
+and Alt gives text.
+
 SAVE "name.bas" before you
 exit. Relative paths start
 in /documents.
-MODES AND POWER
 
+See BASIC.txt for the
+BASIC command reference.
+
+== MODES AND POWER ==
 Normal uses your settings.
 Bedtime turns off radios.
 Do not disturb mutes calls
 and pauses automatic sync
 and SMS prompts.
 
-Alt + Enter locks and turns
+⎇ ↲ locks and turns
 off the lights. It can save
 power while you are idle.
+
 Modes > Power off shuts the
-device down. Disconnect USB
-before using it. If needed,
+device down. If needed,
 wait for calls or transfers
 to finish and try again.
-USB DRIVE
 
+== USB DRIVE ==
 USB drive shares the entire
 SD card with your computer,
 including login settings.
@@ -172,5 +237,5 @@ mode, pausing calls and apps.
 Eject the drive on the
 computer when finished.
 When the T-Deck reports it
-is ejected, press Enter to
+is ejected, press ↲ to
 return to Communicator.

@@ -24,7 +24,7 @@ void device() {
     br();
     act("info", " 📊 Info");
     br();
-    act("help", " Help");
+    act("help", " ? Help");
     br();
     page.layout();
 }
