@@ -29,15 +29,16 @@ bool beginUsbMode() {
         line(3, "Connect USB to your computer.");
         line(5, "Eject the card on the computer");
         line(6, "before unplugging or resetting.");
-        hw.display.endFrame();
+        // The panel retains the previous screen across the reboot.
         hw.display.requestFullRefresh();
+        hw.display.endFrame();
         if (!usbDrive::begin()) {
             hw.display.beginFrame();
             line(0, "USB drive", true);
             line(3, "USB or SD setup failed.");
             line(5, "Press Enter to return.");
-            hw.display.endFrame();
             hw.display.requestFullRefresh();
+            hw.display.endFrame();
             usbDrive::ejected.store(true);
         }
         return true;
@@ -56,8 +57,8 @@ bool serviceUsbMode() {
                 line(0, "USB drive", true);
                 line(3, "SD card ejected.");
                 line(5, "Press Enter to return.");
-                hw.display.endFrame();
                 hw.display.requestFullRefresh();
+                hw.display.endFrame();
             }
             showedExit = true;
         }
