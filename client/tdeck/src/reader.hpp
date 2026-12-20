@@ -5,9 +5,9 @@ struct Reader {
     uint32_t offset = 0, next = 0;
     term::Text visible;
     std::vector<uint32_t> history;
-    bool open(const std::string& name) {
+    bool open(const std::string& name, bool rememberPosition = true) {
         File f = SD.open(name.c_str());
-        if (!f) {
+        if (!f || f.isDirectory()) {
             return false;
         }
         uint8_t bom[4] { };
@@ -15,17 +15,20 @@ struct Reader {
         if ((bom[0] == 255 && bom[1] == 254) || (bom[0] == 254 && bom[1] == 255) || (!bom[0] && !bom[1] && bom[2] == 254 && bom[3] == 255)) {
             return false;
         }
-        uint32_t hash = 2166136261u;
-        for (unsigned char c : name) {
-            hash = (hash ^ c) * 16777619u;
+        cachePath.clear();
+        if (rememberPosition) {
+            uint32_t hash = 2166136261u;
+            for (unsigned char c : name) {
+                hash = (hash ^ c) * 16777619u;
+            }
+            SD.mkdir("/positions");
+            cachePath = "/positions/" + std::to_string(hash) + ".pos";
         }
-        SD.mkdir("/positions");
-        cachePath = "/positions/" + std::to_string(hash) + ".pos";
         path      = name;
         offset    = 0;
         history.clear();
         std::string cache;
-        if (disk::read(cachePath, cache, 4096)) {
+        if (!cachePath.empty() && disk::read(cachePath, cache, 4096)) {
             auto end = cache.find('\n');
             if (end != cache.npos && cache.substr(0, end) == path) {
                 const char* ptr = cache.c_str() + end + 1;
@@ -89,6 +92,9 @@ struct Reader {
             }
         }
         next              = f.available() ? f.position() : 0;
+        if (cachePath.empty()) {
+            return true;
+        }
         std::string saved = path + "\n" + std::to_string(offset);
         for (auto prev : history) {
             saved += " " + std::to_string(prev);

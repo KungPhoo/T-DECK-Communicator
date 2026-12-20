@@ -40,7 +40,7 @@ void filesKey(uint32_t key);
 void drawFiles();
 void selectFile(const std::string& path);
 void commitFileEdit();
-void openReader(const std::string& path);
+void openReader(const std::string& path, bool fromHome = false);
 void readerKey(uint32_t key);
 void drawReader();
 std::string readerFooter();

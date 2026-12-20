@@ -24,6 +24,8 @@ void device() {
     br();
     act("info", " 📊 Info");
     br();
+    act("help", " Help");
+    br();
     page.layout();
 }
 
@@ -35,6 +37,8 @@ void openDeviceApp(const std::string& target) {
     } else if (target == "info") {
         beginView(View::Info);
         refreshInfo();
+    } else if (target == "help") {
+        openReader("/help.txt", true);
     } else if (target == "modes") {
         modesPage();
     } else if (target == "settings") {

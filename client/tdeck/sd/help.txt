@@ -1,0 +1,176 @@
+COMMUNICATOR HELP
+
+Space: next page
+Shift + Space: previous page
+Q or Backspace: Home
+
+MENUS
+Press the highlighted letter
+to open an item or edit a
+field. Enter confirms a
+dialog. N declines it.
+
+Alt + Enter: lock/unlock.
+Touch keys: star, Home, SMS.
+The line below the status
+bar shows notices and errors.
+FIRST SETUP
+
+Use a FAT32 SD card.
+Copy the supplied sd/ files
+to its root. Keep the BA67
+font (ba67-font.bin) there.
+
+In Device Settings, enter
+your HTTPS server endpoint,
+username and password.
+Add Wi-Fi name and password
+if available, then save.
+Put your server's trusted
+root CA in /ca.pem on the SD.
+See the project README for
+how to obtain it safely.
+NETWORK AND SETTINGS
+
+Cellular handles calls and
+SMS and can supply data
+when Wi-Fi is unavailable.
+Use a SIM and battery.
+Set APN if your carrier
+requires a specific one.
+
+Device Settings also has
+timezone, lighting, sound
+and the polling interval.
+A poll interval of 0 checks
+for updates on Home only.
+Info shows battery charge,
+memory and signal strength.
+WEB ROOMS
+
+Open Web Rooms from Home
+to use the server. Select a
+room, then open a message.
+
+Use the displayed actions
+to post or reply. The star
+action marks a favorite.
+Open Favorites to find it.
+The bell marks unread items.
+If the server will not open,
+check Info for connectivity,
+then verify the HTTPS address
+and /ca.pem. Open Web Rooms
+again after making changes.
+EDITING
+
+Backspace deletes a char.
+Sym + W/A/S/D moves the
+cursor. Shift + Backspace
+inserts a space; Shift +
+Enter inserts a line.
+
+Sym + Enter saves an edit.
+Sym + Backspace cancels.
+Alt + Sym opens symbols.
+In date fields, W/E/R select
+year, month and day.
+In time fields, W/E select
+hours and minutes.
+Follow the onscreen hints.
+CALLS
+
+Open SMS, Calls and enter
+a number. Select Call.
+For an incoming call, Enter
+answers and N declines.
+
+During a call, press A for
+audio. W/S changes speaker
+volume. E/D changes mic gain
+where supported. M toggles
+the mic. Enter goes back.
+
+N ends the call. If callers
+hear an echo, try turning
+down the speaker first.
+SMS AND CONTACTS
+
+Enter a number and message
+in SMS, Calls, then select
+Send SMS. For received SMS,
+Enter saves and N discards.
+Either choice opens a reply.
+
+Saved SMS waits for a server
+connection to upload to your
+private SMS room.
+Device Settings > Download
+contacts updates the offline
+list. In Contacts, choose a
+number and press Enter to
+compose. Favorites are first.
+FILES
+
+Files starts in /documents
+or reopens your last folder.
+Enter opens; .. goes up.
+W/S moves the selection.
+Space/Shift + Space pages.
+Backspace jumps to the top.
+N makes a file, E edits, and
+X deletes. $ shows help.
+
+Text opens in the reader.
+Backspace returns to Files.
+INI files open as settings.
+MP3/WAV starts playback.
+Q goes Home.
+BASIC
+
+Open BASIC or a .bas file.
+At READY., type a command
+or numbered line and Enter.
+
+Space on an empty prompt
+inserts the next line number.
+Type an existing line number
+then Space to recall it.
+RUN starts. Q stops a run.
+Numeric INPUT starts in the
+number layer; Alt gives text.
+SAVE "name.bas" before you
+exit. Relative paths start
+in /documents.
+MODES AND POWER
+
+Normal uses your settings.
+Bedtime turns off radios.
+Do not disturb mutes calls
+and pauses automatic sync
+and SMS prompts.
+
+Alt + Enter locks and turns
+off the lights. It can save
+power while you are idle.
+Modes > Power off shuts the
+device down. Disconnect USB
+before using it. If needed,
+wait for calls or transfers
+to finish and try again.
+USB DRIVE
+
+USB drive shares the entire
+SD card with your computer,
+including login settings.
+Connect to a trusted computer
+using a USB data cable.
+
+Select USB drive and confirm.
+The device restarts in drive
+mode, pausing calls and apps.
+Eject the drive on the
+computer when finished.
+When the T-Deck reports it
+is ejected, press Enter to
+return to Communicator.
