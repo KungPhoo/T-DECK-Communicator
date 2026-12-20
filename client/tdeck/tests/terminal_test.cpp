@@ -61,6 +61,10 @@ int main(int argc, char** argv) {
         assert((p.cell(control.keyX, control.row) & ~inverse) == char32_t(keys[i]));
     }
     assert(p.shortcut('Q') == -1);
+    Page help;
+    assert(help.parse("a\thelp\t ? Help\035"));
+    assert(help.shortcut('H') == 0);
+    assert(help.cell(help.controls[0].keyX, help.controls[0].row) == U'H');
     p.offset = 1;
     assert(p.shortcut('P') == int(p.controls[1].record));
     assert((p.cell(p.controls[1].keyX, 0) & ~inverse) == U'P');
