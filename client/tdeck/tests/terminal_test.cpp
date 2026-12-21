@@ -75,7 +75,7 @@ int main(int argc, char** argv) {
     assert(large.cell(15, 0) == U' ');
     assert(large.shortcut('H') == int(large.controls.front().record));
     const auto& helpButton = large.controls.front();
-    assert(large.cell(helpButton.keyX, helpButton.row) == (U'H' | inverse));
+    assert(large.cell(helpButton.keyX, helpButton.row) == U'H');
     assert(large.cell(helpButton.x, helpButton.row) == U'🯩');
     assert(large.cell(helpButton.x + helpButton.length - 1, helpButton.row) == U'🯫');
     assert(Text(large.cells.begin(), large.cells.end()).find(U"Seven") != Text::npos);
@@ -84,7 +84,8 @@ int main(int argc, char** argv) {
     assert(large.parse("g\tGroup\035a\tlong\tLong button label\035n\035"
                        "T\t123456789012345\035n\035"));
     assert(large.cell(0, 0) == U'╒' && large.cell(14, 0) == U'╕');
-    assert(large.cell(0, 1) == U'🯩' && large.cell(1, 1) == (U'L' | inverse));
+    assert(large.cell(0, 1) == U'🯩' && large.cell(1, 1) == U'L');
+    assert(large.cell(2, 1) == (U'L' | inverse));
     assert(large.cell(13, 1) == U'🯫');
     assert(large.cell(0, 2) == U' ' && large.cell(1, 2) == U' ');
     assert(large.cell(2, 2) == U'🯩' && large.cell(8, 2) == U'🯫');

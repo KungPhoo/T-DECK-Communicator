@@ -385,7 +385,7 @@ void Page::layout() {
                     put(U'🯩');
                     const int keyAt = x;
                     if (firstPart) {
-                        put(U'*' | inverse);
+                        put(U'*');
                     }
                     // Reserve the closing half-circle on every wrapped row.
                     size_t end = std::min(label.size(), pos + size_t(limit() - x - 1));
