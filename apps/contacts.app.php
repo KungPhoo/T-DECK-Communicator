@@ -23,7 +23,7 @@ function renderRoomFooter($ctx){
     \line_input('email','Email');
     \line_input('org','Organization');
     \text_input('note','Note');
-    \line_input('linked_user','Communicator username (optional)');
+    \user_input('linked_user','Communicator username (optional)','contact');
     \action('app.add','Add contact');
 }
 function handleEvent($ctx,$e){
@@ -187,3 +187,4 @@ function encodeVcf(array $lines): string {
     }
     return $result;
 }
+

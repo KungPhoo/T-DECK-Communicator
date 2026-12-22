@@ -37,6 +37,7 @@ function render_room(array $room): void {
             else message_link($m);
         });
     }else hook($app,'renderRoomList',$ctx);
+    if($ctx['format']==='html' && room_has_images((int)$room['id']))render_image_upload();
     if(isset(apps()[$app]) && function_exists("apps\\$app\\renderRoomFooter"))hook($app,'renderRoomFooter',$ctx);
     else {
         if(!(apps()[$app]['single_room']??false))action('invite_form','Invite a member');
@@ -48,6 +49,7 @@ function can_delete(array $room,array $m): bool {
     return (int)$m['sender_id']===$userId || $room['role']==='owner';
 }
 function message_edit_label(array $ctx,array $m): ?string {
+    if(image_message_data($m))return null;
     if($m['sender_id']!=$ctx['user_id']){
         return null;
     }
@@ -58,7 +60,8 @@ function render_message(array $m,array $room): void {
     $app=$room['app'];
     group(hook($app,'messageTitle',$ctx,$m)??$m['title']);
     p($m['username'].'·'.local_time($m['last_changed_at']));
-    if(isset(apps()[$app]) && function_exists("apps\\$app\\renderMessage"))hook($app,'renderMessage',$ctx,$m);
+    if($image=image_message_data($m))node('image',['id'=>$m['id'],'title'=>$m['title'],'ascii'=>$image['ascii']]);
+    elseif(isset(apps()[$app]) && function_exists("apps\\$app\\renderMessage"))hook($app,'renderMessage',$ctx,$m);
     else p($m['text']);
     if($app!=='' && !isset(apps()[$app]))p(tr('The original app is unavailable.'));
     if($m['event_at'])p(tr('Scheduled').'·'.local_time($m['event_at']));
@@ -135,6 +138,10 @@ function portal(string $op): void {
         }
         // A retry can also acknowledge an import committed by the previous firmware.
         hidden_input('sms_ack',$receipt);
+        break;
+    case 'image_upload':
+        demand(!$m && $ctx['format']==='html' && room_has_images($view),'Invite @images first.',403);
+        upload_image($ctx);
         break;
     case 'send':
         demand(!$m && (!isset(apps()[$room['app']]) || !function_exists('apps\\'.$room['app'].'\\renderRoomHeader')),'Use the room controls.');
@@ -213,8 +220,9 @@ function portal(string $op): void {
         action('edit','Save changes');
         action('read','Cancel');
     }
-    elseif($op==='invite_form'){group('Invite a member');line_input('peer','Username');action('invite','Invite');}
+    elseif($op==='invite_form'){group('Invite a member');user_input('peer','Username','invite');action('invite','Invite');}
     elseif($op==='delete_room_form' || $op==='delete_message_form'){group('Confirm deletion');action($mid?'delete_message':'delete_room','Confirm delete');}
     elseif($m)render_message($m,$origin);
     else render_room($room);
 }
+

@@ -26,6 +26,21 @@ function line_input($name,$label,$default=''){
     $input=['type'=>'text','name'=>$name,'label'=>tr($label),'default'=>$default];
     node('input',$input);
 }
+function select_input($name,$label,array $options,$default=''){
+    node('input',['type'=>'select','name'=>$name,'label'=>tr($label),'default'=>$default,'options'=>$options]);
+}
+function user_input(string $name,string $label,string $purpose): void {
+    global $native,$userId;
+    if($native){line_input($name,$label);return;}
+    $options=[''=>tr($purpose==='contact'?'None':'Choose a user')];
+    foreach(query("SELECT id,username,type FROM users WHERE enabled=1 AND username<>'@system' ORDER BY type,username") as $u){
+        if($purpose==='contact' && $u['type']!=='user')continue;
+        if($purpose==='invite' && $u['type']==='app' && !(apps()[substr($u['username'],1)]['join']??false))continue;
+        if($purpose==='room' && $u['type']==='app' && !isset(apps()[substr($u['username'],1)]))continue;
+        $options[$u['username']]=$u['username'];
+    }
+    select_input($name,$label,$options);
+}
 function text_input($name,$label,$default=''){control('textarea',$name,tr($label),$default);}
 function number_input($name,$label,$default=''){control('number',$name,tr($label),$default);}
 function bool_input($name,$label,$default=''){control('checkbox',$name,tr($label),$default);}
@@ -51,7 +66,13 @@ function render_html(array $nodes): void {
             break;
         }
     }
-    echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><head><link rel="stylesheet" type="text/css" href="style.css" /></head><title>Communicator</title><h1>Communicator</h1><form method="post" action="index.php"'.$encoding.'>';
+    global $userId,$session;
+    $signedIn=isset($userId,$session) && $session['mode']==='browser' && (bool)array_filter($nodes,static fn($n)=>$n[0]==='input' && $n[1]['name']==='session');
+    $theme=$signedIn?setting($userId,'theme','office'):'office';
+    if(!in_array($theme,['leather','retro','neon','office','floral'],true))$theme='office';
+    echo '<!doctype html><html lang="en" data-theme="'.esc($theme).'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Communicator</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css"><script src="pwa.js" defer></script></head><body><header class="masthead"><h1>Communicator</h1>';
+    if($signedIn)echo '<div class="pwa-tools" data-user="'.(int)$userId.'"><span id="unread" aria-live="polite"></span><button type="button" id="enable-notifications" hidden>Enable notifications</button></div>';
+    echo '</header><main><form method="post" action="index.php"'.$encoding.'>';
     $list=false;
     $group=false;
     foreach ($nodes as [$type,$v]) {
@@ -69,13 +90,19 @@ function render_html(array $nodes): void {
         case 'li': if (!$list) {echo '<ul>'; $list=true;} echo '<li>'.inline_html($v).'</li>';break;
         case 'p': echo '<p>'.inline_html($v).'</p>';break;
         case 'action': echo inline_html($v).' ';break;
+        case 'image': echo '<figure><img class="message-image" src="index.php?image='.(int)$v['id'].'" alt="'.esc($v['title']).'" loading="lazy"></figure>';break;
         case 'pre': echo '<pre>'.esc($v).'</pre>';break;
         case 'hr': case 'br': echo "<$type>";break;
         case 'table': echo '<table>';foreach($v as $row){echo '<tr>';foreach($row as $cell) echo '<td>'.inline_html($cell).'</td>';echo '</tr>';}echo '</table>';break;
         case 'input':
             $n=esc($v['name']); $d=esc($v['default']); $t=$v['type'];
             if ($t!=='hidden') echo '<label>'.esc($v['label']);
-            if ($t==='textarea') echo "<textarea name='$n'>$d</textarea>";
+            if ($t==='select') {
+                echo "<select name='$n'>";
+                foreach($v['options'] as $value=>$label)echo '<option value="'.esc($value).'"'.((string)$value===(string)$v['default']?' selected':'').'>'.esc($label).'</option>';
+                echo '</select>';
+            }
+            elseif ($t==='textarea') echo "<textarea name='$n'>$d</textarea>";
             elseif ($t==='checkbox') echo "<input type='checkbox' name='$n' value='1'".($v['default']?' checked':'').'>';
             elseif ($t==='file') echo "<input type='file' name='$n' accept='$d'>";
             else echo "<input type='$t' name='$n' value='$d'>";
@@ -84,7 +111,7 @@ function render_html(array $nodes): void {
     }
     if($list) echo '</ul>';
     if($group){echo '</div>';}
-    echo '</form></html>';
+    echo '</form></main></body></html>';
 }
 function local_substitution(string $type, string $identifier): void {
     node('substitution', [$type, $identifier]);
@@ -169,6 +196,9 @@ function render_native(array $nodes, int $width, int $height): void {
                 native_command('n');
             }
             break;
+        case 'image':
+            foreach(explode("\n",$v['ascii']) as $row){native_command('T',$row);native_command('n');}
+            break;
         case 'br': native_command('n'); break;
         case 'hr': native_command('-'); native_command('n'); break;
         case 'substitution': native_command('s', ...$v); break;
@@ -178,3 +208,4 @@ function render_native(array $nodes, int $width, int $height): void {
         }
     }
 }
+
