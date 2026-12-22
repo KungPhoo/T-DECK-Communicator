@@ -13,8 +13,9 @@ size_t received = 0;
 std::vector<PhoneContact> entries;
 size_t selected = 0;
 constexpr size_t firstContactRow = 2;
-size_t numberRows(ViewTextSize size) { return size.large ? 3 : 1; }
-size_t contactRows(ViewTextSize size) { return size.rows() - firstContactRow - numberRows(size); }
+// not showing the number at the bottom. Open the contact to see it.
+// size_t numberRows(ViewTextSize size) { return size.large ? 3 : 1; }
+size_t contactRows(ViewTextSize size) { return size.rows() - firstContactRow /* - numberRows(size) */ ;}
 
 std::string account() {
     return get("endpoint") + "\n" + get("username") + "\n";
@@ -97,7 +98,7 @@ void drawContacts() {
                  (entry.favorite ? "★ " : "  ") + std::string(entry.name), i == selected);
     }
     auto number = entries[selected].number;
-    for (size_t row = size.rows() - numberRows(size); row < size_t(size.rows()) && !number.empty(); ++row) {
+    for (size_t row = size.rows() /*- numberRows(size)*/; row < size_t(size.rows()) && !number.empty(); ++row) {
         const auto part = number.substr(0, size.columns());
         bodyLine(row, std::string(part));
         number.remove_prefix(part.size());

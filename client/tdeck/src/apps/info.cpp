@@ -68,7 +68,7 @@ void refreshInfo() {
         "SD: " + percent(freePercent(sdTotal - sdUsed, sdTotal)),
         "Next event: " + nextEventText(),
         "Unread count: " + std::to_string(unread),
-        std::string("Mode: ") + (quiet() ? "Do not disturb" : radiosAllowed() ? "Normal"
+        std::string("Mode: ") + (quiet() ? "Quiet" : radiosAllowed() ? "Normal"
                                                                               : "Bedtime"),
         "Poll: " + (mode != Mode::Normal ? std::string("paused") : pollInterval ? std::to_string(pollInterval / 1000) + " s"
                                                                                    : "on home entry"),

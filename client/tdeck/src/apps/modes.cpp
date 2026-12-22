@@ -8,7 +8,7 @@ namespace client {
 void modesPage() {
     beginView(View::Modes);
     add('g', { "Modes" });
-    const char* names[] = { "Normal", "Bedtime", "Do not disturb" };
+    const char* names[] = { "Normal", "Bedtime", "Quiet" };
     for (int i = 0; i < 3; ++i) {
         act("mode" + std::to_string(i),
             std::string(int(mode) == i ? " ▶" : "  ") + names[i]);
