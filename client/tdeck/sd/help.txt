@@ -59,6 +59,35 @@ Press the highlighted letter
 to open an item or edit a
 field.
 
+== OFFLINE ALARMS ==
+Open Alarms from Home.
+Set a time, enable its alarm,
+and choose Save alarms.
+Each enabled alarm repeats
+daily in device local time.
+Use Set local clock if the
+date or time is wrong.
+
+Leave the device on. Alarms
+wake it from locked Bedtime
+and sound in silent modes.
+Press Enter to dismiss.
+Alarms and timers play
+/notification.wav. Add
+/alarm.wav on the SD card
+to override that sound.
+
+== OFFLINE TIMERS ==
+Open Timers from Home.
+Enter a duration in HH:MM:SS
+and choose Start. Choose
+Start again to restart it.
+Timers keep counting in
+locked Bedtime and sound
+with the same tone as alarms.
+Press Enter to dismiss.
+A reboot clears all timers.
+
 == EDITING ==
 ⇦ deletes a char.
 ⎈ W/A/S/D moves the

@@ -11,6 +11,10 @@ void device() {
     br();
     act("modes", " 📳 Modes");
     br();
+    act("alarms", " ⏰ Alarms");
+    br();
+    act("timers", " ⏱ Timers");
+    br();
     act("contacts", " 👤 Contacts");
     br();
     act("sms", " 🗩 SMS");
@@ -45,6 +49,11 @@ void openDeviceApp(const std::string& target) {
     } else if (target == "modes") {
         pushView(View::Modes);
         modesPage();
+    } else if (target == "alarms") {
+        pushView(View::Alarms);
+        alarmsPage();
+    } else if (target == "timers") {
+        openTimers();
     } else if (target == "settings") {
         settingsPath = "/device.ini";
         pushView(View::Settings);
