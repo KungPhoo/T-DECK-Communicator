@@ -20,6 +20,10 @@ function renderRoomHeader($ctx){
         return;
     }
     \line_input('timezone','Time zone',\zone()->getName());\action('app.zone','Save time zone');
+    if($ctx['format']==='html'){
+        \select_input('theme','Appearance',['leather'=>'Leather','retro'=>'Retro','neon'=>'Neon','office'=>'Office','floral'=>'Floral'],\setting($ctx['user_id'],'theme','office'));
+        \action('app.theme','Save theme');
+    }
     if(!admin($ctx))return;
     \group('System limits');
     foreach(['monthly'=>['Messages per sender per month','10000'],'page_size'=>['Messages per page','20'],'cascade'=>['Maximum cascading events','32']] as $key=>[$label,$default])
@@ -38,6 +42,11 @@ function handleEvent($ctx,$e){
     if($e['trigger']==='app.zone'){
         $zone=\field('timezone',80);\demand(in_array($zone,\DateTimeZone::listIdentifiers(),true),'Unknown time zone.');
         \set_setting($ctx['user_id'],'timezone',$zone);return;
+    }
+    if($e['trigger']==='app.theme'){
+        $theme=\field('theme',16);
+        \demand(in_array($theme,['leather','retro','neon','office','floral'],true),'Unknown theme.');
+        \set_setting($ctx['user_id'],'theme',$theme);return;
     }
     \demand(admin($ctx),'Administrator access required.',403);
     switch($e['trigger']){
@@ -73,3 +82,4 @@ function handleEvent($ctx,$e){
     default:\demand(false,'Unknown settings action.');
     }
 }
+

@@ -6,7 +6,7 @@ function renderRoomHeader($ctx){
 }
 function renderRoomFooter($ctx){
     \group("Add User");
-    \line_input('peer','Username or @app');
+    \user_input('peer','Username or @app','room');
     \line_input('name','Room name (optional)');
     \action('new_room','Open or create room');
 }
@@ -17,3 +17,4 @@ function renderRoomList($ctx){
         \room_link($r['name'],$r['id']);
     });
 }
+

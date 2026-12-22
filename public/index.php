@@ -6,13 +6,14 @@ require __DIR__.'/../core/apps.php';
 require __DIR__.'/../core/phones.php';
 require __DIR__.'/../core/views.php';
 require __DIR__.'/../core/authenticate.php';
+require __DIR__.'/../core/images.php';
 
 date_default_timezone_set('UTC');
 umask(0077);
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 // TODO why? style-src 'unsafe-inline'
-header("Content-Security-Policy: default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+header("Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
 header('X-Content-Type-Options: nosniff');
 $nodes=[];$eventCount=0;
 $format=$_GET['format']??$_POST['format']??'html';
@@ -42,6 +43,7 @@ try{
         $_POST=$routed+$_POST;
     }
     $op=$method==='GET'?'open':(field('op',80,false)?:'open');
+    $login=$op==='login';
     $poll=$op==='status';
     $lock=fopen("$privateDir/request.lock",'c');
     if(!$lock || !flock($lock,$poll?LOCK_SH:LOCK_EX))throw new RuntimeException('Lock unavailable.');
@@ -49,17 +51,19 @@ try{
         require __DIR__.'/../core/install.php';
         install($op);output();return;
     }
-    if($method==='GET'){login_form();output();return;}
+    if($method==='GET' && ($native || !isset($_COOKIE['communicator_session']))){demand(!isset($_GET['image']),'Sign in required.',401);login_form();output();return;}
     $config=require "$privateDir/config.php";
     if($op==='login'){
         [$session,$token]=start_login($native?'native':'browser');
         if($native){json_reply(['bearer'=>$token,'expires'=>$session['until']]);return;}
         $op='open';
-    }else [$session,$token]=authenticate();
+    }else [$session,$token]=authenticate($method==='GET');
+    if($session['mode']==='browser' && ($login || ($method==='POST' && !isset($_COOKIE['communicator_session']) && !in_array($op,['sync','status','logout'],true))))browser_cookie($token,$session['until']);
     $userId=$session['id'];$username=$session['username'];
     if($native)header('X-Communicator-User-Id: '.$userId);
     if($op==='logout'){
         unlink("$privateDir/session-".hash('sha256',$token));
+        if(!$native)browser_cookie('',time()-3600);
         if($native){http_response_code(204);return;}
         login_form();output();return;
     }
@@ -69,6 +73,13 @@ try{
         return;
     }
     demand(scalar("SELECT enabled FROM users WHERE id=? AND type='user'",[$userId]),'Account unavailable.',403);
+    if($method==='GET' && isset($_GET['image'])){
+        demand(!$native && $session['mode']==='browser','Image unavailable.',403);
+        $id=filter_var($_GET['image'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        demand($id!==false,'Image unavailable.',404);
+        serve_image(message_access($id));
+        return;
+    }
     if($op==='contact_vcf'){
         demand(!$native && isset(apps()['contacts']),'Contact download unavailable.',403);
         $contact=message_access(number('message_id'));
@@ -111,6 +122,7 @@ try{
     ob_start();
     try{output();$body=ob_get_clean();}catch(Throwable $err){ob_end_clean();throw $err;}
     db()->commit();
+    unset($pendingImage); // Image is now referenced by a committed message.
     if($refreshCache)rebuild_cache();
     if(isset($welcome)){
         [$email,$name,$initial]=$welcome;
@@ -127,6 +139,7 @@ try{
     echo $body;
 }catch(Throwable $e){
     if(isset($config)){try{if(db()->inTransaction())db()->rollBack();}catch(Throwable){}}
+    if(isset($pendingImage) && is_file($pendingImage))unlink($pendingImage);
     $known=$e instanceof RequestError;
     
     ini_set("display_errors", 0);
@@ -134,8 +147,9 @@ try{
     ini_set("display_errors", 1);
 
     if(!$known)error_log('Communicator: '.get_class($e).' at '.basename($e->getFile()).':'.$e->getLine());
-    $nodes=[];group('Request failed');p($known?$e->getMessage():tr('Server error. Check the server log and database configuration: '.$e));
+    $nodes=[];group('Request failed');p($known?$e->getMessage():tr('Server error. Check the server log and database configuration.'));
     if(isset($session,$token) && $session['mode']==='browser'){hidden_input('session',$token);hidden_input('csrf',$session['csrf']);action('open','Home');}
-    elseif(!$native)login_form();
+    elseif(!$native){if(isset($_COOKIE['communicator_session']) && !isset($session))browser_cookie('',time()-3600);login_form();}
     if($native)render_native($nodes,30,40);else render_html($nodes);
 }
+

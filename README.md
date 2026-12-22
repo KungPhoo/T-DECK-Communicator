@@ -82,3 +82,55 @@ python3 -B tests/integration.py https://your-test-host.example/index.php admin -
 ```
 
 Run the integration check on a disposable installation. It creates a user, rooms and sample messages. It checks browser CSRF, bearer authentication, room isolation, authorization, favorites, search, contacts, timers, notification synchronization and logout.
+
+
+### Browser PWA
+
+Open the HTTPS web interface and install Communicator using your browser's
+Install app / Add to Home Screen command. The service worker caches only the
+static application assets and an offline reconnect screen. Login sessions are
+resumed using a Secure, HttpOnly, SameSite cookie (the same 12-hour browser
+session expiry as before); state-changing requests still require the existing
+form CSRF token. Conversations, images and session tokens are not cached by
+the service worker. Sign out to revoke the session.
+
+Use **Enable notifications** in the browser app to allow OS notifications.
+The page checks the authenticated status endpoint every 15 seconds, uses the
+existing sync operation, and updates the unread badge and local notifications.
+It checks again on reconnect or resume. It does not notify for your own messages.
+OS notifications and app icon badges depend on browser support. Unread message
+IDs, not content, are stored in browser local storage to avoid repeated alerts.
+No push gateway, external notification service, or new server daemon is needed.
+Browsers can suspend or terminate pages in the background, so notifications are
+not guaranteed while the app is closed/asleep. Fully closed-app push would
+require the browser/OS push infrastructure. Messages remain on the server and
+are picked up when Communicator resumes.
+
+Under Settings, choose Leather, Retro, Neon, Office, or Floral and save your
+theme. It is stored per user. The web interface uses only system fonts and four
+palette colors per theme. The native client retains its existing input protocol.
+Authenticated recipient and linked-contact fields use a dropdown; sign-in and
+new account names remain text fields (the user directory is not public).
+
+### Images app
+
+For an existing installation, sign in as administrator and run **Settings →
+Run housekeeping** to register the optional `@images` app. Start a room with
+`@images` or invite it into a normal conversation. The web room then offers
+a Share a picture section. The image is served only to authenticated room
+members; native viewers see a fixed 15 × 15 ASCII rendition instead.
+
+Enable PHP GD (with PNG and the input formats you plan to use). Configure
+`upload_max_filesize` to at least 8M and `post_max_size` above 8M if you want
+the full per-image limit. Uploads accept JPEG, PNG, GIF and WebP raster images
+up to 8 MiB / 8 megapixels; animated formats are flattened to one frame.
+Validated images are re-encoded as PNG into the configured private directory's
+`images/` subdirectory, using a random version-4 GUID without an extension.
+The original file metadata is not retained. The ASCII conversion uses the
+MIT-licensed [php-image-to-ascii-art](https://github.com/KungPhoo/php-image-to-ascii-art)
+(vendored upstream implementation and license, blob
+`66fffb0b206ac9d858cbbaab3bfe34180a4d8f68`), preserving its fitted aspect ratio
+and padding to exactly 15 columns and 15 rows. The rendition is stored in
+message data and text. Keep the private directory outside the web document
+root. Include the image directory in backups; deleting a message removes
+access but does not automatically delete the underlying image file.
