@@ -75,8 +75,12 @@ uint8_t frontDuty = 80, keyboardDuty = 80;
 bool lightsActivated = false, notificationPending = false;
 enum class AudioUse { Playlist,
                       Notification,
-                      Ringtone };
+                      Ringtone,
+                      Alarm };
 AudioUse audioUse   = AudioUse::Playlist;
+static bool alarmRinging = false;
+static bool timerRinging = false;
+static uint32_t alarmStartedAt = 0, alarmAudioRetryAt = 0;
 bool resumePlaylist = false;
 bool flashing = false, restartModem = false;
 std::vector<uint64_t> unreadIds;
@@ -342,6 +346,7 @@ void applySettings() {
     bodyTextSize.large = enabled("large_view_text");
     setenv("TZ", deviceTimezone().c_str(), 1);
     tzset();
+    resetAlarmSchedule();
     always80MHz = enabled("always_80_mhz");
     setIdleClock(false);
     lightDuration    = settingNumber("backlight_seconds", 15, 0, 600) * 1000;
@@ -403,24 +408,54 @@ void play() {
     say("Playing " + p);
 }
 bool startAlert(AudioUse use) {
-    if (quiet() || enabled("mute") || activeCall) {
+    const bool alarm = use == AudioUse::Alarm;
+    if (activeCall || (!alarm && (quiet() || enabled("mute")))) {
         return false;
     }
-    const char* path = use == AudioUse::Ringtone ? "/ringtone.wav" : "/notification.wav";
-    if (!disk::exists(path)) {
+    const char* path = alarm ? "/alarm.wav" : use == AudioUse::Ringtone ? "/ringtone.wav" : "/notification.wav";
+    const bool hasFile = disk::exists(path);
+    if (!hasFile && !alarm) {
         return false;
     }
     if (music.decoder && audioUse == AudioUse::Playlist) {
         resumePlaylist = true;
     }
     stopMusic();
-    if (!music.start(path, false)) {
+    const bool playedFile = hasFile && music.start(path, false);
+    if (!playedFile && (!alarm || !music.startAlarm())) {
         return false;
     }
     audioUse = use;
     hw.io.set(board::leg::kAudioSelect, false);
     hw.io.set(board::leg::kAmplifier, true);
     return true;
+}
+
+static void dismissAlarm() {
+    alarmRinging = false;
+    if (audioUse == AudioUse::Alarm) {
+        stopMusic();
+        audioUse = AudioUse::Playlist;
+    }
+    dirty = true;
+}
+
+static void serviceAlarmAudio(uint32_t now) {
+    if (!alarmRinging) {
+        return;
+    }
+    if (now - alarmStartedAt >= 120000) {
+        dismissAlarm();
+        return;
+    }
+    const auto state = hw.modem.state();
+    if (incomingCall || activeCall || state == ModemState::Dialing || state == ModemState::RingingIn
+        || state == ModemState::InCall || (music.decoder && audioUse == AudioUse::Alarm)) {
+        return;
+    }
+    if (int32_t(now - alarmAudioRetryAt) >= 0 && !startAlert(AudioUse::Alarm)) {
+        alarmAudioRetryAt = now + 1000;
+    }
 }
 void stopRing() {
     if (audioUse == AudioUse::Ringtone) {
@@ -857,6 +892,9 @@ void activate(int id) {
     case View::Web:    webAction(target, a[1]); break;
     case View::Device: openDeviceApp(target); break;
     case View::Modes:  modeAction(target); break;
+    case View::Alarms:
+    case View::AlarmClock: alarmAction(target); break;
+    case View::Timers: timerAction(target); break;
     case View::Settings:
         if (target == "contacts") {
             downloadContacts();
@@ -887,7 +925,7 @@ void home() {
     device();
 }
 bool frontlightOn(uint32_t now) {
-    return !kbdLocked && lightsActivated && frontDuty && now - lastInput < lightDuration;
+    return frontDuty && (alarmRinging || (!kbdLocked && lightsActivated && now - lastInput < lightDuration));
 }
 void updateLights(uint32_t now) {
     static int oldFront = -1, oldKeyboard = -1;
@@ -920,6 +958,13 @@ void activity() {
     updateLights(lastInput);
 }
 void key(uint32_t c) {
+    if (alarmRinging && !callVisible()) {
+        if (c == '\r' || c == ok || c == term::lock) {
+            keyboard.untoggleAllKeys();
+            dismissAlarm();
+        }
+        return;
+    }
     if (c == term::lock) {
         kbdLocked = !kbdLocked;
         if (kbdLocked) {
@@ -1148,7 +1193,7 @@ void key(uint32_t c) {
     }
 }
 void touchInput(ui::Input in) {
-    if (kbdLocked) {
+    if (kbdLocked || (alarmRinging && !callVisible())) {
         return;
     }
     dirty = true;
@@ -1397,6 +1442,12 @@ static void drawPageBody(const Page& screen) {
 void draw() {
     dirty = false;
     hw.display.beginFrame();
+    if (alarmRinging && !callVisible()) {
+        line(3, timerRinging ? "Timer done" : "Alarm", true);
+        line(footer, "↲ Dismiss", true);
+        hw.display.endFrame();
+        return;
+    }
     if (kbdLocked) {
         if (callVisible()) {
             drawCallDialog((incomingCall ? "Incoming call\n" : "Call connected\n") + caller, "Unlock for call controls");
@@ -1532,6 +1583,7 @@ void setup() {
         gpio_sleep_sel_dis(static_cast<gpio_num_t>(pin));
     }
     prefs.begin("communicator", false);
+    loadAlarms();
     std::string ini, tra;
     configured = disk::read("/device.ini", ini, 16384);
     if (configured) {
@@ -1635,6 +1687,10 @@ bool pollTransportReady(uint32_t now) {
 }
 
 static bool sleepUntilInput(uint32_t nap, bool watchRing) {
+    nap = timerSleepLimit(alarmSleepLimit(nap));
+    if (!nap) {
+        return false;
+    }
     const auto keyPin  = static_cast<gpio_num_t>(board::pin::kKeyboardInterrupt);
     const auto ringPin = static_cast<gpio_num_t>(board::pin::kModemRing);
     if (!digitalRead(keyPin) || (watchRing && (!digitalRead(ringPin) || Serial1.available()))) {
@@ -1661,7 +1717,7 @@ static bool sleepUntilInput(uint32_t nap, bool watchRing) {
 }
 
 static bool standbyBusy() {
-    return request || music.decoder || incomingCall || activeCall || hw.modem.hasPendingSms() || hw.modem.shuttingDown() || restartModem;
+    return alarmRinging || request || music.decoder || incomingCall || activeCall || hw.modem.hasPendingSms() || hw.modem.shuttingDown() || restartModem;
 }
 
 void lockedStandby(uint32_t now) {
@@ -1766,7 +1822,19 @@ static bool serviceLockedBedtime() {
 }
 
 void loop() {
-    if (serviceUsbMode() || serviceLockedBedtime()) {
+    if (serviceUsbMode()) {
+        return;
+    }
+    const bool alarmDue = takeDueAlarm();
+    const bool timerDue = takeDueTimer();
+    if (alarmDue || timerDue) {
+        alarmRinging      = true;
+        timerRinging      = timerDue && !alarmDue;
+        alarmStartedAt    = millis();
+        alarmAudioRetryAt = alarmStartedAt;
+        dirty             = true;
+    }
+    if (serviceLockedBedtime()) {
         return;
     }
     uint32_t now = millis();
@@ -1846,7 +1914,7 @@ void loop() {
     if (hw.modem.pollSendFailure(failure)) {
         say("SMS failed " + failure.reason);
     }
-    if (notificationPending && !incomingCall && !activeCall && hw.modem.state() != ModemState::Dialing && hw.modem.state() != ModemState::RingingIn && hw.modem.state() != ModemState::InCall) {
+    if (notificationPending && !alarmRinging && !incomingCall && !activeCall && hw.modem.state() != ModemState::Dialing && hw.modem.state() != ModemState::RingingIn && hw.modem.state() != ModemState::InCall) {
         notificationPending = false;
         startAlert(AudioUse::Notification);
     }
@@ -1863,7 +1931,8 @@ void loop() {
             }
         }
     }
-    if (resumePlaylist && !music.decoder && !incomingCall && !activeCall && hw.modem.state() != ModemState::Dialing) {
+    serviceAlarmAudio(millis());
+    if (resumePlaylist && !alarmRinging && !music.decoder && !incomingCall && !activeCall && hw.modem.state() != ModemState::Dialing) {
         resumePlaylist = false;
         play();
     }
@@ -1925,7 +1994,10 @@ void loop() {
             });
         }
     }
-    serviceBasic(now);
+    if (!alarmRinging) {
+        serviceBasic(now);
+        refreshTimers();
+    }
     if (dirty) {
         draw();
     }
