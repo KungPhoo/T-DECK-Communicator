@@ -1634,12 +1634,41 @@ bool pollTransportReady(uint32_t now) {
     return networkReady();
 }
 
+static bool sleepUntilInput(uint32_t nap, bool watchRing) {
+    const auto keyPin  = static_cast<gpio_num_t>(board::pin::kKeyboardInterrupt);
+    const auto ringPin = static_cast<gpio_num_t>(board::pin::kModemRing);
+    if (!digitalRead(keyPin) || (watchRing && (!digitalRead(ringPin) || Serial1.available()))) {
+        return false;
+    }
+    const bool slept = gpio_wakeup_enable(keyPin, GPIO_INTR_LOW_LEVEL) == ESP_OK
+        && (!watchRing || gpio_wakeup_enable(ringPin, GPIO_INTR_LOW_LEVEL) == ESP_OK)
+        && esp_sleep_enable_gpio_wakeup() == ESP_OK
+        && esp_sleep_enable_timer_wakeup(uint64_t(nap) * 1000) == ESP_OK
+        && esp_light_sleep_start() == ESP_OK;
+    if (slept && watchRing && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO) {
+        // RI can already be high by the time execution resumes. Keep the
+        // modem awake long enough to read its unsolicited notification.
+        hw.modem.wakeForRing();
+        modemActivity = millis();
+    }
+    gpio_wakeup_disable(keyPin);
+    if (watchRing) {
+        gpio_wakeup_disable(ringPin);
+    }
+    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_GPIO);
+    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
+    return slept;
+}
+
+static bool standbyBusy() {
+    return request || music.decoder || incomingCall || activeCall || hw.modem.hasPendingSms() || hw.modem.shuttingDown() || restartModem;
+}
+
 void lockedStandby(uint32_t now) {
     static uint32_t lastSleepAttempt = 0;
     static bool attempted            = false;
     const auto state                 = hw.modem.state();
-    const bool busy                  = request || music.decoder || incomingCall || activeCall || hw.modem.hasPendingSms() || hw.modem.shuttingDown() || restartModem;
-    if (busy) {
+    if (standbyBusy()) {
         return;
     }
     if (state == ModemState::Ready && !hw.modem.inRegisteredSleep() && (kbdLocked || now - lastInput >= idleClockDelayMs) && now - modemActivity >= 2000 && (!attempted || now - lastSleepAttempt >= 5000)) {
@@ -1659,35 +1688,85 @@ void lockedStandby(uint32_t now) {
         radiosPaused   = true;
         waitingForWifi = false;
     }
-    if (WiFi.getMode() != WIFI_OFF || btOn) {
-        return;
-    }
-    const auto keyPin    = static_cast<gpio_num_t>(board::pin::kKeyboardInterrupt);
-    const auto ringPin   = static_cast<gpio_num_t>(board::pin::kModemRing);
-    const bool watchRing = state == ModemState::Ready;
-    if (!digitalRead(keyPin) || (watchRing && (!digitalRead(ringPin) || Serial1.available()))) {
+    if (WiFi.getMode() != WIFI_OFF || btOn || (mode == Mode::Bedtime && state == ModemState::Off)) {
         return;
     }
     uint32_t nap = 5000;
     if (mode == Mode::Normal && !token.empty() && !userId.empty() && pollInterval && now - lastPoll < pollInterval) {
         nap = std::min(nap, pollInterval - (now - lastPoll));
     }
-    if (gpio_wakeup_enable(keyPin, GPIO_INTR_LOW_LEVEL) == ESP_OK && (!watchRing || gpio_wakeup_enable(ringPin, GPIO_INTR_LOW_LEVEL) == ESP_OK) && esp_sleep_enable_gpio_wakeup() == ESP_OK && esp_sleep_enable_timer_wakeup(uint64_t(nap) * 1000) == ESP_OK && esp_light_sleep_start() == ESP_OK && watchRing && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_GPIO) {
-        // RI can already be high by the time execution resumes. Keep the
-        // modem awake long enough to read its unsolicited notification.
-        hw.modem.wakeForRing();
-        modemActivity = millis();
+    sleepUntilInput(nap, state == ModemState::Ready);
+}
+
+static void serviceKeyboard(bool stopOnUnlock = false) {
+    board::KeyEvent k;
+    for (int i = 0; i < 12 && hw.keys.next(k); ++i) {
+        if (k.pressed) {
+            auto inputMode = Keyboard::InputMode::Normal;
+            if (!kbdLocked && view == View::Basic && editing && editId == basicEditId
+                && !callVisible() && !dialogShowing() && !emojiPicker) {
+                inputMode = BASIC::basicWantsNumber() ? Keyboard::InputMode::BasicNumber
+                                                    : Keyboard::InputMode::Basic;
+            }
+            key(keyboard.press(k.code, inputMode));
+            if (stopOnUnlock && !kbdLocked) {
+                return;
+            }
+        }
     }
-    gpio_wakeup_disable(keyPin);
-    if (watchRing) {
-        gpio_wakeup_disable(ringPin);
+}
+
+static bool readBatteryStatus() {
+    const bool wasCharging  = charging;
+    const int previousLevel = battery;
+    uint16_t current, level;
+    if (hw.bus.readRegister16(board::i2c::kFuelGauge, 0x0c, current)) {
+        charging = int16_t(current) > 0;
     }
-    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_GPIO);
-    esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
+    if (hw.bus.readRegister16(board::i2c::kFuelGauge, 0x2c, level) && level <= 100) {
+        battery = level;
+    }
+    return charging != wasCharging || battery != previousLevel;
+}
+
+static bool serviceLockedBedtime() {
+    if (!kbdLocked || mode != Mode::Bedtime || hw.modem.state() != ModemState::Off
+        || standbyBusy() || !pendingRequests.empty() || notificationPending || resumePlaylist
+        || WiFi.getMode() != WIFI_OFF || btOn) {
+        return false;
+    }
+
+    serviceKeyboard(true);
+    if (!kbdLocked) {
+        return false;
+    }
+
+    // Keep the battery deadline across keyboard wakes so a key press cannot
+    // postpone the low-battery lock screen.
+    constexpr uint32_t batteryCheckInterval = 60000;
+    const uint32_t now                      = millis();
+    if (now - lastStats >= batteryCheckInterval || (battery < 0 && dirty)) {
+        lastStats = now;
+        const auto previousArt = lockArt(battery, unread || lockedSms);
+        readBatteryStatus();
+        if (lockArt(battery, unread || lockedSms) != previousArt) {
+            dirty = true;
+        }
+    }
+    if (dirty) {
+        draw();
+    }
+    setIdleClock(now - lastInput >= idleClockDelayMs);
+    const uint32_t elapsed = millis() - lastStats;
+    const uint32_t nap = elapsed < batteryCheckInterval ? batteryCheckInterval - elapsed : 1;
+    if (!sleepUntilInput(nap, false)) {
+        delay(2);
+    }
+    return true;
 }
 
 void loop() {
-    if (serviceUsbMode()) {
+    if (serviceUsbMode() || serviceLockedBedtime()) {
         return;
     }
     uint32_t now = millis();
@@ -1788,18 +1867,7 @@ void loop() {
         resumePlaylist = false;
         play();
     }
-    board::KeyEvent k;
-    for (int i = 0; i < 12 && hw.keys.next(k); ++i) {
-        if (k.pressed) {
-            auto inputMode = Keyboard::InputMode::Normal;
-            if (!kbdLocked && view == View::Basic && editing && editId == basicEditId
-                && !callVisible() && !dialogShowing() && !emojiPicker) {
-                inputMode = BASIC::basicWantsNumber() ? Keyboard::InputMode::BasicNumber
-                                                    : Keyboard::InputMode::Basic;
-            }
-            key(keyboard.press(k.code, inputMode));
-        }
-    }
+    serviceKeyboard();
     board::cst66xx::Report report;
     ui::Input in;
     if (frontlightOn(millis()) && hw.touch.poll(report)) {
@@ -1819,23 +1887,13 @@ void loop() {
     updateLights(now);
     if (now - lastStats >= 5000) {
         lastStats = now;
-        uint16_t level, current;
         int minute = time(nullptr) / 60;
         if (!kbdLocked && minute != lastMinute) {
             dirty      = true;
             lastMinute = minute;
         }
-        if (hw.bus.readRegister16(board::i2c::kFuelGauge, 0x0c, current)) {
-            bool state = int16_t(current) > 0;
-            if (state != charging) {
-                charging = state;
-                dirty    = true;
-            }
-        }
-
-        if (hw.bus.readRegister16(board::i2c::kFuelGauge, 0x2c, level) && level <= 100 && battery != level) {
-            battery = level;
-            dirty   = true;
+        if (readBatteryStatus()) {
+            dirty = true;
         }
         if (view == View::Info && !kbdLocked) {
             refreshInfo();
