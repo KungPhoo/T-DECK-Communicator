@@ -60,14 +60,19 @@ void contactsKey(uint32_t key) {
         return;
     }
     if (key == 27) {
-        device();
+        backView();
         return;
     }
     if (entries.empty()) {
         return;
     }
     if (key == '\r' || key == ok) {
-        smsPage(std::string(entries[selected].number));
+        const auto& contact = entries[selected];
+        const std::string number(contact.number);
+        showDialog(std::string(contact.name) + "\n" + number,
+                   { { "Call", [number]() { callPage(number); }, true },
+                     { "SMS", [number]() { smsPage(number); }, true },
+                     { "Close", {} } });
     }
 }
 

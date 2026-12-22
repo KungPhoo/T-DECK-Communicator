@@ -16,6 +16,7 @@ enum class View { Device,
                   Reader,
                   Contacts,
                   Sms,
+                  Call,
                   Modes,
                   Info,
                   Basic };
@@ -39,15 +40,12 @@ extern Preferences prefs;
 extern disk::Ini settings, translations, documentSettings, documentTranslations;
 extern std::string settingsPath, editTitle, notice, negotiatedSmsRoom, token, ca, outFile;
 
-struct ModalDialog {
-    std::string title;
-    std::function<void()> onYes, onNo;
-    size_t dialogOffset = 0, dialogNext = 0;
-    const int dialogButtonRow = footer - 2;
-    bool isShowing(){return !title.empty();}
-    void close(){title.clear(); onYes={}; onNo={}; dialogOffset = 0, dialogNext = 0;}
+struct DialogAction {
+    std::string label;
+    std::function<void()> run;
+    bool keepOpen = false;
 };
-extern ModalDialog modal;
+bool dialogShowing();
 extern bool dirty, editing, showPasswords, sdOK, autoOpen, kbdLocked;
 extern bool incomingCall, activeCall, callMinimized, charging, btOn;
 extern bool resumePlaylist, notificationPending;
@@ -68,12 +66,17 @@ bool enabled(const char* key);
 std::string get(const std::string& name);
 term::ViewTextSize viewTextSize();
 void beginView(View v);
+void pushView(View v);
+void backView();
+void resetScreens();
 void add(char op, std::initializer_list<std::string> args);
 void br();
 void act(std::string id, std::string label);
 void field(char op, std::string label, std::string name, std::string value);
 void say(std::string message);
 void dialog(std::string title, std::function<void()> confirm, std::function<void()> cancel = { });
+void showDialog(std::string message, std::vector<DialogAction> actions,
+                int enter = -1, int decline = -1);
 void showListHelp(bool files);
 void startEdit(int id, std::string title, std::string value, bool multi, bool hide = false);
 void line(int y, const std::string& text, bool inverse = false);

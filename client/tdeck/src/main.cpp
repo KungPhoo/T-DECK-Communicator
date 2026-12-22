@@ -18,6 +18,7 @@
 #include <WiFi.h>
 #include <cmath>
 #include <deque>
+#include <variant>
 #include <driver/gpio.h>
 #include <esp_sleep.h>
 #include <esp_heap_caps.h>
@@ -101,7 +102,25 @@ static int callSpeakerLevel = A7682EDriver::kDefaultCallVolume;
 bool callVisible() { return (incomingCall || activeCall) && !callMinimized; }
 
 
-client::ModalDialog modal;
+namespace {
+struct SuspendedScreen {
+    View view;
+    Page page;
+};
+struct DialogScreen {
+    Page page;
+    std::vector<DialogAction> actions;
+    int enter, decline;
+};
+std::vector<std::variant<SuspendedScreen, DialogScreen>> screens;
+
+DialogScreen* currentDialog() {
+    return screens.empty() ? nullptr : std::get_if<DialogScreen>(&screens.back());
+}
+}
+
+bool dialogShowing() { return currentDialog() != nullptr; }
+void resetScreens() { screens.clear(); }
 
 
 std::vector<std::string> playlist;
@@ -147,13 +166,29 @@ void say(std::string s) {
     notice = std::move(s);
     dirty  = true;
 }
+void showDialog(std::string message, std::vector<DialogAction> actions, int enter, int decline) {
+    DialogScreen dialog { Page{}, std::move(actions), enter, decline };
+    dialog.page.textSize = viewTextSize();
+    dialog.page.records.push_back({ 'g', { "Dialog" } });
+    dialog.page.records.push_back({ 'T', { std::move(message) } });
+    dialog.page.records.push_back({ 'n', {} });
+    for (size_t i = 0; i < dialog.actions.size(); ++i) {
+        dialog.page.records.push_back({ 'a', { std::to_string(i), dialog.actions[i].label } });
+        dialog.page.records.push_back({ 'n', {} });
+    }
+    dialog.page.layout();
+    screens.emplace_back(std::move(dialog));
+    dirty = true;
+}
+
 void dialog(std::string title, std::function<void()> confirm,
             std::function<void()> cancel) {
-    modal.dialogOffset = modal.dialogNext = 0;
-    modal.title                     = std::move(title);
-    modal.onYes                       = std::move(confirm);
-    modal.onNo                        = std::move(cancel);
-    dirty                     = true;
+    if (!confirm && !cancel) {
+        showDialog(std::move(title), { { "Close", {} } }, 0);
+        return;
+    }
+    showDialog(std::move(title),
+               { { "Confirm", std::move(confirm) }, { "Decline", std::move(cancel) } }, 0, 1);
 }
 void showListHelp(bool files) {
     std::string shortcuts = "SPC: ⏷ | 🗚SPC: ⏶\n"
@@ -164,28 +199,72 @@ void showListHelp(bool files) {
     shortcuts += "\nQ: home";
     dialog(std::move(shortcuts), { });
 }
-void decide(bool accept) {
+static void runDialogAction(DialogScreen& dialog, int index) {
+    if (index < 0 || size_t(index) >= dialog.actions.size()) {
+        return;
+    }
+    auto action = dialog.actions[index];
+    if (!action.keepOpen) {
+        screens.pop_back();
+    }
     notice.clear();
-    auto callbk = accept ? std::move(modal.onYes) : std::move(modal.onNo);
-    modal.close();
-    if (callbk) {
-        callbk();
+    if (action.run) {
+        action.run();
     }
     dirty = true;
 }
+
+static void resetViewInput() {
+    editing = emojiPicker = pickingDateTime = false;
+    notice.clear();
+    dirty = true;
+    keyboard.untoggleAllKeys();
+}
+
 void beginView(View v) {
     if (view == View::Basic && v != View::Basic) {
         closeBasic();
     }
     homePollPending = v == View::Device;
-    view            = v;
-    page            = Page { };
-    page.textSize   = viewTextSize();
-    editing = emojiPicker = pickingDateTime = false;
-    modal.close();
-    notice.clear();
-    dirty = true;
-    keyboard.untoggleAllKeys();
+    view = v;
+    page = Page { };
+    page.textSize = viewTextSize();
+    while (dialogShowing()) {
+        screens.pop_back();
+    }
+    resetViewInput();
+}
+
+void pushView(View v) {
+    if (view != View::Basic && (view != v || dialogShowing())) {
+        screens.emplace_back(SuspendedScreen { view, std::move(page) });
+    }
+    beginView(v);
+}
+
+void backView() {
+    if (dialogShowing()) {
+        screens.pop_back();
+        dirty = true;
+        return;
+    }
+    if (request && (job == Job::Page || job == Job::Login)) {
+        request->detached = true;
+        pendingRequests.clear();
+    }
+    if (screens.empty()) {
+        device();
+        return;
+    }
+    if (view == View::Basic) {
+        closeBasic();
+    }
+    auto previous = std::move(std::get<SuspendedScreen>(screens.back()));
+    screens.pop_back();
+    view = previous.view;
+    page = std::move(previous.page);
+    homePollPending = view == View::Device;
+    resetViewInput();
 }
 void br() {
     page.records.push_back({ 'n', { } });
@@ -390,7 +469,7 @@ void commitEdit() {
     auto& r = page.records[editId];
     notice.clear();
     page.values[r.args[1]] = v;
-    if (view == View::Sms) {
+    if (view == View::Sms || view == View::Call) {
         layoutPhone();
     } else {
         page.layout();
@@ -594,7 +673,7 @@ void complete() {
             std::string summary   = std::string(operation) + " HTTP " + std::to_string(rep.code);
             say(summary + " - ? details");
             httpDetails = summary + "\n" + (why.empty() ? "No readable server message." : why) + "\nPOST " + r->url;
-            if ((job == Job::Login || job == Job::Page) && !modal.isShowing() && !editing) {
+            if ((job == Job::Login || job == Job::Page) && !dialogShowing() && !editing) {
                 dialog(httpDetails, { });
             }
         }
@@ -648,7 +727,11 @@ void complete() {
             }
         }
         next.layout();
-        beginView(View::Web);
+        if (view == View::Web) {
+            beginView(View::Web);
+        } else {
+            pushView(View::Web);
+        }
         page = std::move(next);
         return;
     }
@@ -782,6 +865,7 @@ void activate(int id) {
         }
         break;
     case View::Sms:
+    case View::Call:
         if (target == "sendSms" || target == "dial") {
             phoneAction(target, a[1]);
         }
@@ -872,11 +956,11 @@ void key(uint32_t c) {
     if (!c) {
         return;
     }
-    if ((c == 'q' || c == 'Q') && view == View::Basic && !editing && !callVisible() && !modal.isShowing()) {
+    if ((c == 'q' || c == 'Q') && view == View::Basic && !editing && !callVisible() && !dialogShowing()) {
         stopBasic();
         return;
     }
-    if ((c == 'q' || c == 'Q') && ((!editing && !emojiPicker) || callVisible() || modal.isShowing())) {
+    if ((c == 'q' || c == 'Q') && !dialogShowing() && ((!editing && !emojiPicker) || callVisible())) {
         home();
         return;
     }
@@ -931,19 +1015,20 @@ void key(uint32_t c) {
         }
         return;
     }
-    if (modal.isShowing()) {
-        if (c == ' ' && (modal.dialogNext || modal.dialogOffset)) {
-            modal.dialogOffset = modal.dialogNext;
-            return;
-        }
-        if (c == ok || c == '\r') {
-            decide(true);
-        } else if (c == 'n' || c == 'N') {
-            decide(false);
-        } else if (c == 27) {
-            modal.close();
-            // yes = { };
-            // no  = { };
+    if (auto* dialog = currentDialog()) {
+        if (c == 27 || c == 8) {
+            backView();
+        } else if (c == ' ' || c == previous) {
+            dialog->page.scroll(c == ' ' ? 1 : -1);
+        } else if (c == ok || c == '\r') {
+            runDialogAction(*dialog, dialog->enter);
+        } else if ((c == 'n' || c == 'N') && dialog->decline >= 0) {
+            runDialogAction(*dialog, dialog->decline);
+        } else if (c < 128) {
+            const int record = dialog->page.shortcut(std::toupper(static_cast<unsigned char>(c)));
+            if (record >= 0) {
+                runDialogAction(*dialog, std::atoi(dialog->page.records[record].args[0].c_str()));
+            }
         }
         return;
     }
@@ -1049,9 +1134,9 @@ void key(uint32_t c) {
         contactsKey(c);
         return;
     }
-    if (c == 27) {
+    if (c == 27 || c == 8) {
         stopMusic();
-        device();
+        backView();
         return;
     }
     if (c == ' ' || c == previous || c == up || c == down) {
@@ -1069,7 +1154,7 @@ void touchInput(ui::Input in) {
     dirty = true;
     if (in.kind == ui::Input::Kind::Key) {
         if (in.key == ui::Key::Compose) {
-            if (editing || callVisible() || modal.isShowing()) {
+            if (editing || callVisible() || dialogShowing()) {
                 key(ok);
             } else if (view == View::Reader) {
                 key('\b');
@@ -1080,7 +1165,7 @@ void touchInput(ui::Input in) {
             if (!editing && !emojiPicker) {
                 home();
             }
-        } else if (view == View::Web && !editing && !modal.isShowing() && !callVisible() && !request) {
+        } else if (view == View::Web && !editing && !dialogShowing() && !callVisible() && !request) {
             for (size_t i = 0; i < page.records.size(); ++i) {
                 if (page.records[i].op == 'a' && page.records[i].args[0] == "op=star") {
                     activate(i);
@@ -1131,13 +1216,13 @@ const std::string& scrollFooterText() {
 }
 
 
-void drawDialog(const std::string& message, const std::string& buttons) {
+void drawCallDialog(const std::string& message, const std::string& buttons) {
     Text text;
     decode(message, text);
     const auto size = viewTextSize();
     if (size.large && !kbdLocked) {
-        auto& offset = callVisible() ? callDialogOffset : modal.dialogOffset;
-        auto& next = callVisible() ? callDialogNext : modal.dialogNext;
+        auto& offset = callDialogOffset;
+        auto& next = callDialogNext;
         if (offset >= text.size()) {
             offset = 0;
         }
@@ -1158,9 +1243,8 @@ void drawDialog(const std::string& message, const std::string& buttons) {
         return;
     }
     int x = 1, y = 4;
-    size_t offset = callVisible() ? 0 : modal.dialogOffset;
-    size_t i      = offset;
-    for (; i < text.size() && y < modal.dialogButtonRow; ++i) {
+    size_t i = 0;
+    for (; i < text.size() && y < (footer - 2); ++i) {
         auto c = text[i];
         if (c == '\n') {
             ++y;
@@ -1171,12 +1255,6 @@ void drawDialog(const std::string& message, const std::string& buttons) {
         if (x == width - 1) {
             x = 1;
             ++y;
-        }
-    }
-    if (!callVisible()) {
-        modal.dialogNext = i < text.size() ? i : 0;
-        if (modal.dialogNext || modal.dialogOffset) {
-            line(footer, scrollFooterText(), true);
         }
     }
     for (int row = 3; row <= footer - 1; ++row) {
@@ -1308,12 +1386,20 @@ static void refreshLockArt() {
     }
 }
 
+static void drawPageBody(const Page& screen) {
+    for (int y = 0; y < screen.textSize.rows(); ++y) {
+        for (int x = 0; x < screen.textSize.columns(); ++x) {
+            hw.bodyCell(x, y, screen.cell(x, y), screen.textSize);
+        }
+    }
+}
+
 void draw() {
     dirty = false;
     hw.display.beginFrame();
     if (kbdLocked) {
         if (callVisible()) {
-            drawDialog((incomingCall ? "Incoming call\n" : "Call connected\n") + caller, "Unlock for call controls");
+            drawCallDialog((incomingCall ? "Incoming call\n" : "Call connected\n") + caller, "Unlock for call controls");
         } else {
             refreshLockArt();
             for (size_t i = 1; i < lockedText.size(); ++i) {
@@ -1330,7 +1416,7 @@ void draw() {
 
     if (callVisible()) {
         if (incomingCall) {
-            drawDialog("Incoming call\n" + caller, "↲ Answer   N Decline");
+            drawCallDialog("Incoming call\n" + caller, "↲ Answer   N Decline");
         } else if (activeCall) {
             if (callAudioOpen) {
                 const int gain = hw.modem.microphoneGain();
@@ -1343,27 +1429,30 @@ void draw() {
                 if (viewTextSize().large) {
                     const auto level = (quiet() || enabled("mute")) ? std::string("Muted")
                                                                    : std::to_string(callSpeakerLevel) + "/7";
-                    drawDialog("Call audio\nW/S Speaker " + level + "\nE/D Gain " + micGain
+                    drawCallDialog("Call audio\nW/S Speaker " + level + "\nE/D Gain " + micGain
                                    + "\nM Mic " + mic,
                                "↲ Back   N End call");
                 } else {
-                    drawDialog("Call audio\n\nSpeaker " + speaker + "  W/S\nMic gain " + micGain
+                    drawCallDialog("Call audio\n\nSpeaker " + speaker + "  W/S\nMic gain " + micGain
                                    + "  E/D\nMic " + mic + "  M",
                                "↲ Back   N End call");
                 }
             } else {
-                drawDialog("Call connected\n" + caller, "A Audio  N End call");
+                drawCallDialog("Call connected\n" + caller, "A Audio  N End call");
             }
         }
-    } else if (modal.isShowing()) {
-        if (modal.title.rfind("Missed call\n", 0) == 0) { // TODO never rely on text
-            drawDialog(modal.title, "↲ Phone    N Dismiss");
-        } else if (modal.title.rfind("Save to your SMS room?", 0) == 0) {
-            drawDialog(modal.title, "↲ Save     N Delete");
-        } else if (!modal.onYes && !modal.onNo) {
-            drawDialog(modal.title, "↲ Close");
+    } else if (const auto* dialog = currentDialog()) {
+        drawPageBody(dialog->page);
+        if (dialog->page.lastOffset()) {
+            line(footer, scrollFooterText() + " | ⇦ Close", true);
+        } else if (dialog->enter >= 0) {
+            std::string keys = "↲ " + dialog->actions[dialog->enter].label;
+            if (dialog->decline >= 0) {
+                keys += " | N " + dialog->actions[dialog->decline].label;
+            }
+            line(footer, keys, true);
         } else {
-            drawDialog(modal.title, "↲ Confirm  N Decline");
+            line(footer, "⇦ Close", true);
         }
     } else if (pickingDateTime) {
         int row = 2;
@@ -1406,11 +1495,7 @@ void draw() {
         if (view == View::Reader) {
             drawReader();
         } else {
-            for (int y = 0; y < page.textSize.rows(); ++y) {
-                for (int x = 0; x < page.textSize.columns(); ++x) {
-                    hw.bodyCell(x, y, page.cell(x, y), page.textSize);
-                }
-            }
+            drawPageBody(page);
         }
         line(footer,
              request && !request->detached && (job == Job::Page || job == Job::Login)
@@ -1419,7 +1504,8 @@ void draw() {
              : view == View::Reader
                  ? readerFooter()
              : page.lastOffset() > 0 ? scrollFooterText() + " | Q 🏠"
-                                     : " Q 🏠",
+             : view == View::Sms || view == View::Call ? "⇦ Back | Q 🏠"
+                                                      : " Q 🏠",
              true);
     }
     hw.display.endFrame();
@@ -1707,7 +1793,7 @@ void loop() {
         if (k.pressed) {
             auto inputMode = Keyboard::InputMode::Normal;
             if (!kbdLocked && view == View::Basic && editing && editId == basicEditId
-                && !callVisible() && !modal.isShowing() && !emojiPicker) {
+                && !callVisible() && !dialogShowing() && !emojiPicker) {
                 inputMode = BASIC::basicWantsNumber() ? Keyboard::InputMode::BasicNumber
                                                     : Keyboard::InputMode::Basic;
             }
@@ -1755,7 +1841,7 @@ void loop() {
             refreshInfo();
         }
         bool online = networkReady();
-        if (mode == Mode::Normal && autoOpen && online && !request && configured && !get("username").empty() && time(nullptr) > 1672531200 && view == View::Device && !lastInput && !kbdLocked && !modal.isShowing()) {
+        if (mode == Mode::Normal && autoOpen && online && !request && configured && !get("username").empty() && time(nullptr) > 1672531200 && view == View::Device && !lastInput && !kbdLocked && !dialogShowing()) {
             webHome();
         }
         if (online != wasOnline) {

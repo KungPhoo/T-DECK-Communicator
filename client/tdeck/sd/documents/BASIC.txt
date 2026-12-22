@@ -12,7 +12,7 @@ LIST / LIST 10-50 show code.
 RUN or RUN 20 starts it.
 Q breaks. CONT resumes.
 NEW erases the program.
-QUIT returns Home.
+QUIT goes back.
 
 ==VARIABLES AND OUTPUT==
 LET A=3 or A=3

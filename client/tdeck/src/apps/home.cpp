@@ -4,6 +4,7 @@
 namespace client {
 
 void device() {
+    resetScreens();
     beginView(View::Device);
     add('g', { "Communicator" });
     act("web", " 🔄 Web Rooms");
@@ -16,7 +17,9 @@ void device() {
     br();
     act("basic", " 🖳 BASIC");
     br();
-    act("sms", " 🗩 SMS 📞 Call");
+    act("sms", " 🗩 SMS");
+    br();
+    act("call", " 📞 Calls");
     br();
     act("usb", " 🖬 USB drive");
     br();
@@ -35,14 +38,16 @@ void openDeviceApp(const std::string& target) {
     } else if (target == "usb") {
         openUsbDrive();
     } else if (target == "info") {
-        beginView(View::Info);
+        pushView(View::Info);
         refreshInfo();
     } else if (target == "help") {
         openReader("/help.txt", true);
     } else if (target == "modes") {
+        pushView(View::Modes);
         modesPage();
     } else if (target == "settings") {
         settingsPath = "/device.ini";
+        pushView(View::Settings);
         settingsPage();
     } else if (target == "web") {
         webHome();
@@ -51,8 +56,10 @@ void openDeviceApp(const std::string& target) {
     } else if (target == "contacts") {
         openContacts();
     } else if (target == "sms") {
-        callMinimized = false;
         smsPage();
+    } else if (target == "call") {
+        callMinimized = false;
+        callPage();
     }
 }
 

@@ -14,7 +14,7 @@ void finishSmsSubmission() {
         return;
     }
     if (hw.modem.lastSentSms() == pendingSubmission) {
-        if (view == View::Sms && !editing && !modal.isShowing() && page.values["number"] == submittedNumber && page.values["body"] == submittedBody) {
+        if (view == View::Sms && !editing && !dialogShowing() && page.values["number"] == submittedNumber && page.values["body"] == submittedBody) {
             device();
         }
     } else if (hw.modem.smsQueued(pendingSubmission)) {
@@ -39,11 +39,18 @@ void layoutPhone() {
 
 void smsPage(std::string number) {
     pendingSubmission = 0;
-    beginView(View::Sms);
-    add('g', { "Phone" });
+    pushView(View::Sms);
+    add('g', { "SMS" });
     field('i', "Number", "number", number);
     field('I', "Message", "body", "");
     act("sendSms", "Send SMS");
+    layoutPhone();
+}
+
+void callPage(std::string number) {
+    pushView(View::Call);
+    add('g', { "Calls" });
+    field('i', "Number", "number", number);
     act("dial", "Call");
     layoutPhone();
 }
@@ -95,11 +102,11 @@ static void showMissedCall(const std::string& path, const std::string& phone, co
         }
         return true;
     };
-    dialog(text, [dismiss, phone]() {
+    showDialog(text, { { "Phone", [dismiss, phone]() {
         if (dismiss()) {
-            smsPage(phone);
+            callPage(phone);
         }
-    }, dismiss);
+    } }, { "Dismiss", dismiss } }, 0, 1);
 }
 
 static std::string
@@ -115,7 +122,7 @@ firstFile(const char* dir,
     return { };
 }
 void queues() {
-    if (mode != Mode::Normal || modal.isShowing() || editing || incomingCall || activeCall || kbdLocked || networkBusy() || !sdOK) {
+    if (mode != Mode::Normal || dialogShowing() || editing || incomingCall || activeCall || kbdLocked || networkBusy() || !sdOK) {
         return;
     }
     const bool composing = view == View::Sms && (!page.values["number"].empty() || !page.values["body"].empty());
@@ -144,22 +151,22 @@ void queues() {
         // }
         std::string dest  = get("endpoint") + "\naccount=" + get("username") + "\nroom=@sms";
         std::string clean = data.substr(0, at) + "\nendpoint=" + dest + "\n[body]\n" + plain(data.substr(at + 8));
-        dialog(
+        showDialog(
             std::string("Save to your SMS room?\n") + phoneLabel(phone) + "\n" + data.substr(at + 8),
-            [p, n, clean, phone]() {
+            { { "Save", [p, n, clean, phone]() {
                 if (disk::save("/outgoing/" + n, clean) && SD.remove(p.c_str())) {
                     smsPage(phone);
                 } else {
                     say("Queue write failed");
                 }
-            },
-            [p, phone]() {
+            } },
+            { "Delete", [p, phone]() {
                 if (SD.remove(p.c_str())) {
                     smsPage(phone);
                 } else {
                     say("Delete failed");
                 }
-            });
+            } } }, 0, 1);
         return;
     }
     if (negotiatedSmsRoom.empty() || token.empty() || !networkReady()) {
