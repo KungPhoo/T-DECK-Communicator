@@ -412,17 +412,17 @@ bool startAlert(AudioUse use) {
     if (activeCall || (!alarm && (quiet() || enabled("mute")))) {
         return false;
     }
-    const char* path = alarm ? "/alarm.wav" : use == AudioUse::Ringtone ? "/ringtone.wav" : "/notification.wav";
-    const bool hasFile = disk::exists(path);
-    if (!hasFile && !alarm) {
+    const char* path = use == AudioUse::Ringtone ? "/ringtone.wav" : "/notification.wav";
+    const bool customAlarm = alarm && disk::exists("/alarm.wav");
+    if (!customAlarm && !disk::exists(path)) {
         return false;
     }
     if (music.decoder && audioUse == AudioUse::Playlist) {
         resumePlaylist = true;
     }
     stopMusic();
-    const bool playedFile = hasFile && music.start(path, false);
-    if (!playedFile && (!alarm || !music.startAlarm())) {
+    const bool playedCustomAlarm = customAlarm && music.start("/alarm.wav", false);
+    if (!playedCustomAlarm && !music.start(path, false)) {
         return false;
     }
     audioUse = use;

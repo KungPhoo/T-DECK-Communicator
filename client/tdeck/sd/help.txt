@@ -72,8 +72,10 @@ Leave the device on. Alarms
 wake it from locked Bedtime
 and sound in silent modes.
 Press Enter to dismiss.
-Use /alarm.wav on the SD card
-for a custom sound.
+Alarms and timers play
+/notification.wav. Add
+/alarm.wav on the SD card
+to override that sound.
 
 == OFFLINE TIMERS ==
 Open Timers from Home.
