@@ -142,8 +142,7 @@ void saveSettings() {
         return;
     }
     if (settingsPath != "/device.ini") {
-        filesPage();
-        say("");
+        backView();
         return;
     }
     std::string identity = get("endpoint") + "\n" + get("username");

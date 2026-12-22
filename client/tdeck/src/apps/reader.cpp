@@ -14,17 +14,12 @@ void openReader(const std::string& path, bool fromHome) {
         return;
     }
     returnHome = fromHome;
-    beginView(View::Reader);
+    pushView(View::Reader);
 }
 
 void readerKey(uint32_t c) {
     if (c == '\b' || c == 27) {
-        if (returnHome) {
-            device();
-            return;
-        }
-        filesPage();
-        selectFile(reader.path);
+        backView();
         return;
     }
     if (c == ' ' || c == previous) {

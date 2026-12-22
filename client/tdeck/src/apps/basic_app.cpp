@@ -52,7 +52,7 @@ void BASIC_TDECK::writeFile(std::string& filename, const char* text) {
 
 namespace client {
 void openBasic(const std::string& path) {
-    beginView(View::Basic);
+    pushView(View::Basic);
     console.clearScreen();
     BASIC::basicReset(&console);
     if (!path.empty()) {
@@ -74,7 +74,7 @@ static void basicPrompt() {
 }
 
 void serviceBasic(uint32_t now) {
-    if (view != View::Basic || editing || kbdLocked || callVisible() || modal.isShowing()) {
+    if (view != View::Basic || editing || kbdLocked || callVisible() || dialogShowing()) {
         return;
     }
     const uint32_t started = micros();
@@ -83,7 +83,7 @@ void serviceBasic(uint32_t now) {
         result = BASIC::basicStep();
     }
     if (result == BASIC::QUIT) {
-        device();
+        backView();
         return;
     }
     if (result == BASIC::ERROR) {
@@ -116,7 +116,7 @@ void submitBasic() {
 void basicEditorKey(uint32_t c) {
     if (c == 27) {
         if (BASIC::basicDirectMode()) {
-            device();
+            backView();
         } else {
             stopBasic();
         }

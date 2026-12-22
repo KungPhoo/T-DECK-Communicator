@@ -102,6 +102,7 @@ static void openFile(bool edit) {
         }
         lastOpened = path;
         settingsPath = path;
+        pushView(View::Settings);
         settingsPage();
         return;
     }
@@ -155,6 +156,7 @@ void openDocuments() {
         }
     }
     selected = 0;
+    pushView(View::Files);
     filesPage();
     selectFile(lastOpened);
 }
@@ -206,7 +208,7 @@ void filesKey(uint32_t c) {
             parentFolder();
         } else {
             stopMusic();
-            device();
+            backView();
         }
         return;
     }

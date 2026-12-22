@@ -75,9 +75,8 @@ hours and minutes.
 Follow the onscreen hints.
 
 == CALLS ==
-- Open SMS, Calls and enter
-  the number or
-  a contact name.
+- Open Calls and enter
+  the number.
 - Select Call.
 
 For an incoming call,
@@ -98,7 +97,7 @@ first.
 
 == SMS AND CONTACTS ==
 Enter a number and message
-in SMS, Calls, then select
+in SMS, then select
 Send SMS.
 For received SMS,
 ↲ saves and
@@ -115,7 +114,7 @@ In Device Settings call
 This updates the offline
 list. From Home menu choose
 Contacts, choose a name and
-press ↲ to compose.
+press ↲ for Call, SMS, Close.
 
 == FIRST SETUP ==
 Use a FAT32 SD card.
